@@ -1,0 +1,7 @@
+{
+  "name": "antigravity-wallpaper",
+  "displayName": "AntigravityWallpaper",
+  "description": "让侧栏、会话和分屏共享一张本地背景图，支持实时预览、透明度、模糊与位置调整。",
+  "logo": "logo.svg",
+  "version": "1.3.1"
+}

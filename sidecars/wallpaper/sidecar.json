@@ -1,0 +1,10 @@
+{
+  "command": "node",
+  "args": ["main.mjs"],
+  "env": { "NODE_USE_ENV_PROXY": "0" },
+  "restart_policy": "always",
+  "display_name": "AntigravityWallpaper",
+  "description": "连接 Antigravity 本机接口，设置侧栏、会话和分屏背景。Ctrl + Alt + B 打开设置。",
+  "has_web_ui": false,
+  "agent_permissions": { "allows_user_interactions": false }
+}

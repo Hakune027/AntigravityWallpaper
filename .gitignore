@@ -1,0 +1,12 @@
+settings.json
+*.log
+*.tmp
+*.zip
+.env
+.env.*
+node_modules/
+plugin_data/
+sidecar_data/
+.agy-install.json
+Thumbs.db
+.DS_Store
