@@ -3,6 +3,7 @@ import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {mount} from './view.mjs';
+import {applyUpdate,checkForUpdate,getCurrentVersion} from './updater.mjs';
 
 export const id = 'antigravity-wallpaper';
 const data = join(homedir(), '.gemini', 'antigravity', 'plugin_data', id);
@@ -12,7 +13,7 @@ const world = 'agw-wallpaper-v1';
 const key = 'globalThis.__antigravityWallpaper';
 const positions = ['center','top','bottom','left','right','top left','top right','bottom left','bottom right'];
 const loopbackHosts = new Set(['127.0.0.1','localhost','[::1]']);
-const defaults = {enabled:true, image:'', opacity:16, blur:0, fit:'cover', position:'center'};
+const defaults = {enabled:true, image:'', opacity:16, blur:0, composerOpacity:48, composerBlur:16, autoUpdate:true, fit:'cover', position:'center'};
 
 export function portFiles(platform=process.platform, env=process.env, home=homedir()) {
   const candidates = [];
@@ -36,9 +37,16 @@ export function portFiles(platform=process.platform, env=process.env, home=homed
 }
 
 export function validate(s) {
-  if (!s || typeof s.enabled !== 'boolean' ||
+  if (!s || typeof s !== 'object') throw Error('设置格式不正确');
+  const composerOpacity = s.composerOpacity ?? defaults.composerOpacity;
+  const composerBlur = s.composerBlur ?? defaults.composerBlur;
+  const autoUpdate = s.autoUpdate ?? defaults.autoUpdate;
+  if (typeof s.enabled !== 'boolean' ||
+      typeof autoUpdate !== 'boolean' ||
       !Number.isInteger(s.opacity) || s.opacity<0 || s.opacity>100 ||
       !Number.isInteger(s.blur) || s.blur<0 || s.blur>32 ||
+      !Number.isInteger(composerOpacity) || composerOpacity<0 || composerOpacity>100 ||
+      !Number.isInteger(composerBlur) || composerBlur<0 || composerBlur>40 ||
       !['cover','contain','fill'].includes(s.fit) ||
       !positions.includes(s.position) ||
       typeof s.image!=='string' || s.image.length>maxLength) throw Error('设置格式不正确');
@@ -49,7 +57,8 @@ export function validate(s) {
     if(buf.length<12 || buf.toString('ascii',0,4)!=='RIFF'||buf.toString('ascii',8,12)!=='WEBP'||
        buf.readUInt32LE(4)+8!==buf.length) throw Error('无效图片');
   }
-  return Object.fromEntries(Object.keys(defaults).map(k=>[k,s[k]]));
+  const normalized = {...s, composerOpacity, composerBlur, autoUpdate};
+  return Object.fromEntries(Object.keys(defaults).map(k=>[k,normalized[k]]));
 }
 
 async function load() {
@@ -179,9 +188,73 @@ export async function connect(t) {
 }
 
 export async function service(){
-  let state=await load(), revision=0, stopped=false, timer;
+  const currentVersion=getCurrentVersion();
+  let state=await load(), revision=0, stopped=false, timer, bootUpdateTimer, periodicUpdateTimer;
+  let updateState={status:'idle', currentVersion, latestVersion:currentVersion, url:'', message:''};
+  let updateRev=0, updateBusy=false, latestRelease=null, failedAutoVersion='';
   const clients=new Map();
   const drop=k=>{clients.get(k)?.close();clients.delete(k)};
+  const setUpdate=next=>{updateState={...updateState,...next,currentVersion};updateRev++};
+
+  async function pushUpdateToClients(){
+    await Promise.allSettled([...clients.values()].map(async c=>{
+      await c.run(key+'?.setUpdate('+JSON.stringify(updateState)+')');
+      c.updateRev=updateRev;
+    }));
+  }
+
+  async function runApply(release, isAuto=false){
+    if(updateBusy||stopped)return;
+    updateBusy=true;
+    try{
+      let target=release;
+      if(!target?.hasUpdate){
+        setUpdate({status:'checking', message:'正在检查更新…'});
+        target=await checkForUpdate({currentVersion});
+        if(!target.hasUpdate){
+          setUpdate({status:'latest', latestVersion:target.latestVersion, url:target.url, message:'已是最新版本'});
+          return;
+        }
+      }
+      latestRelease=target;
+      setUpdate({status:'updating', latestVersion:target.latestVersion, url:target.url, message:'正在更新到 v'+target.latestVersion+'…'});
+      await applyUpdate(target, {currentVersion});
+      setUpdate({status:'updated', latestVersion:target.latestVersion, url:target.url, message:'已更新到 v'+target.latestVersion+'，正在重启…'});
+      await pushUpdateToClients();
+      setTimeout(()=>{if(!stopped)stop()}, 900);
+    }catch(e){
+      if(isAuto && release?.latestVersion) failedAutoVersion=release.latestVersion;
+      setUpdate({status:'error', message:e?.message||'更新失败'});
+    }finally{
+      updateBusy=false;
+    }
+  }
+
+  async function runCheck({autoApply=false, silent=false}={}){
+    if(updateBusy||stopped)return;
+    updateBusy=true;
+    if(!silent) setUpdate({status:'checking', message:'正在检查更新…'});
+    let pendingAuto=null;
+    try{
+      const rel=await checkForUpdate({currentVersion});
+      if(rel.hasUpdate){
+        latestRelease=rel;
+        if(autoApply && state.autoUpdate && failedAutoVersion!==rel.latestVersion){
+          pendingAuto=rel;
+        }else{
+          setUpdate({status:'available', latestVersion:rel.latestVersion, url:rel.url, message:'发现新版本 v'+rel.latestVersion});
+        }
+      }else if(!silent){
+        setUpdate({status:'latest', latestVersion:rel.latestVersion, url:rel.url, message:'已是最新版本'});
+      }
+    }catch(e){
+      if(!silent) setUpdate({status:'error', message:e?.message||'检查更新失败'});
+    }finally{
+      updateBusy=false;
+    }
+    if(pendingAuto) await runApply(pendingAuto, true);
+  }
+
   async function sync(t) {
     const k=t.webSocketDebuggerUrl;
     try {
@@ -190,11 +263,14 @@ export async function service(){
         c=await connect(t);
         if(stopped){c.close();return}
         clients.set(k,c);
-        if(!await c.run('('+mount.toString()+')('+JSON.stringify(state)+')')) throw Error();
+        if(!await c.run('('+mount.toString()+')('+JSON.stringify(state)+','+JSON.stringify(updateState)+')')) throw Error();
         c.rev=revision;
+        c.updateRev=updateRev;
       }
       const m=await c.run(key+'?.tick()');
       if(!m) throw Error();
+      if(m.action==='check-update') void runCheck({autoApply:false, silent:false});
+      else if(m.action==='apply-update') void runApply(latestRelease, false);
       if(m.pending) {
         let next;
         try {
@@ -204,11 +280,17 @@ export async function service(){
           await c.run(key+'.ack(false)');
           return;
         }
+        const autoJustEnabled=!state.autoUpdate && next.autoUpdate;
         state=next; c.rev=++revision;
         await c.run(key+'.ack(true)');
+        if(autoJustEnabled) void runCheck({autoApply:true, silent:true});
       } else if(c.rev!==revision && !m.editing) {
         await c.run(key+'.restore('+JSON.stringify(state)+')');
         c.rev=revision;
+      }
+      if(c.updateRev!==updateRev){
+        await c.run(key+'?.setUpdate('+JSON.stringify(updateState)+')');
+        c.updateRev=updateRev;
       }
     } catch {drop(k)}
   }
@@ -221,11 +303,13 @@ export async function service(){
     if(!stopped) timer=setTimeout(poll, clients.size?1200:3000);
   }
   async function stop(){
-    stopped=true;clearTimeout(timer);
+    stopped=true;clearTimeout(timer);clearTimeout(bootUpdateTimer);clearInterval(periodicUpdateTimer);
     await Promise.allSettled([...clients.values()].map(c=>c.run(key+'?.remove()').finally(c.close)));
     process.exit(0);
   }
   process.once('SIGTERM',stop);process.once('SIGINT',stop);
+  bootUpdateTimer=setTimeout(()=>{if(state.autoUpdate) void runCheck({autoApply:true, silent:true})}, 12000);
+  periodicUpdateTimer=setInterval(()=>{if(state.autoUpdate) void runCheck({autoApply:true, silent:true})}, 6*60*60*1000);
   await poll();
 }
 

@@ -1,8 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {execFileSync} from 'node:child_process';
 import {validate, eligible, portFiles} from '../sidecars/wallpaper/main.mjs';
 import {executable, launch} from '../sidecars/wallpaper/launch.mjs';
 import {mount} from '../sidecars/wallpaper/view.mjs';
+import {
+  applyUpdate,
+  checkForUpdate,
+  compareVersion,
+  findExtractedPluginDir,
+  isTrustedDownloadUrl,
+  selectReleaseAsset
+} from '../sidecars/wallpaper/updater.mjs';
 import {checkNodeVersion} from '../setup.mjs';
 
 function makeMinimalWebpDataUrl() {
@@ -14,13 +26,15 @@ function makeMinimalWebpDataUrl() {
   return 'data:image/webp;base64,' + buf.toString('base64');
 }
 
-test('validate accepts defaults, extended opacity, 9-point positions, and valid WebP', () => {
+test('validate accepts defaults, extended opacity, composer settings, 9-point positions, and valid WebP', () => {
   const webp = makeMinimalWebpDataUrl();
   const valid = validate({
     enabled: true,
     image: webp,
     opacity: 100,
     blur: 32,
+    composerOpacity: 35,
+    composerBlur: 24,
     fit: 'contain',
     position: 'top right',
     extraIgnored: 'should be stripped'
@@ -30,14 +44,33 @@ test('validate accepts defaults, extended opacity, 9-point positions, and valid 
     image: webp,
     opacity: 100,
     blur: 32,
+    composerOpacity: 35,
+    composerBlur: 24,
+    autoUpdate: true,
     fit: 'contain',
     position: 'top right'
   });
+
+  // Legacy payloads without composerOpacity/composerBlur/autoUpdate get defaults automatically
+  const legacy = validate({
+    enabled: true,
+    image: '',
+    opacity: 20,
+    blur: 4,
+    fit: 'cover',
+    position: 'center'
+  });
+  assert.equal(legacy.composerOpacity, 48);
+  assert.equal(legacy.composerBlur, 16);
+  assert.equal(legacy.autoUpdate, true);
 });
 
 test('validate rejects invalid ranges, positions, and malformed WebP', () => {
   assert.throws(() => validate({enabled:true, image:'', opacity:101, blur:0, fit:'cover', position:'center'}));
   assert.throws(() => validate({enabled:true, image:'', opacity:16, blur:33, fit:'cover', position:'center'}));
+  assert.throws(() => validate({enabled:true, image:'', opacity:16, blur:0, composerOpacity:101, composerBlur:16, fit:'cover', position:'center'}));
+  assert.throws(() => validate({enabled:true, image:'', opacity:16, blur:0, composerOpacity:48, composerBlur:41, fit:'cover', position:'center'}));
+  assert.throws(() => validate({enabled:true, image:'', opacity:16, blur:0, autoUpdate:'yes', fit:'cover', position:'center'}));
   assert.throws(() => validate({enabled:true, image:'', opacity:16, blur:0, fit:'cover', position:'diagonal'}));
   assert.throws(() => validate({enabled:true, image:'data:image/png;base64,AAAA', opacity:16, blur:0, fit:'cover', position:'center'}));
   assert.throws(() => validate({enabled:true, image:'data:image/webp;base64,AAAA', opacity:16, blur:0, fit:'cover', position:'center'}));
@@ -176,4 +209,111 @@ test('checkNodeVersion enforces >= 22.13', () => {
   assert.doesNotThrow(() => checkNodeVersion('24.16.0'));
   assert.throws(() => checkNodeVersion('22.12.9'));
   assert.throws(() => checkNodeVersion('20.18.0'));
+});
+
+test('compareVersion compares semantic versions with optional v prefix and prereleases', () => {
+  assert.equal(compareVersion('v1.5.0', '1.4.0'), 1);
+  assert.equal(compareVersion('1.10.0', '1.9.9'), 1);
+  assert.equal(compareVersion('1.4.0', 'v1.4.0'), 0);
+  assert.equal(compareVersion('1.4.0', '1.4.0-beta.1'), 1);
+  assert.equal(compareVersion('1.4.0-beta.1', '1.4.0'), -1);
+});
+
+test('isTrustedDownloadUrl and selectReleaseAsset enforce GitHub HTTPS hosts', () => {
+  assert.equal(isTrustedDownloadUrl('https://github.com/Hakune027/AntigravityWallpaper/releases/download/v1.5.0/antigravity-wallpaper-v1.5.0.zip'), true);
+  assert.equal(isTrustedDownloadUrl('https://api.github.com/repos/Hakune027/AntigravityWallpaper/zipball/v1.5.0'), true);
+  assert.equal(isTrustedDownloadUrl('http://github.com/foo/bar.zip'), false);
+  assert.equal(isTrustedDownloadUrl('https://evil.example/antigravity-wallpaper.zip'), false);
+
+  const preferred = selectReleaseAsset({
+    assets: [
+      {name: 'checksums.txt', browser_download_url: 'https://github.com/a/b/checksums.txt'},
+      {name: 'antigravity-wallpaper-v1.5.0.zip', browser_download_url: 'https://github.com/a/b/antigravity-wallpaper-v1.5.0.zip'}
+    ],
+    zipball_url: 'https://api.github.com/repos/a/b/zipball/v1.5.0'
+  });
+  assert.equal(preferred, 'https://github.com/a/b/antigravity-wallpaper-v1.5.0.zip');
+
+  const fallback = selectReleaseAsset({
+    assets: [],
+    zipball_url: 'https://api.github.com/repos/a/b/zipball/v1.5.0'
+  });
+  assert.equal(fallback, 'https://api.github.com/repos/a/b/zipball/v1.5.0');
+});
+
+test('checkForUpdate parses GitHub latest release and handles 404 gracefully', async () => {
+  const newer = await checkForUpdate({
+    repo: 'Hakune027/AntigravityWallpaper',
+    currentVersion: '1.4.0',
+    fetchImpl: async () => new Response(JSON.stringify({
+      tag_name: 'v1.5.0',
+      html_url: 'https://github.com/Hakune027/AntigravityWallpaper/releases/tag/v1.5.0',
+      zipball_url: 'https://api.github.com/repos/Hakune027/AntigravityWallpaper/zipball/v1.5.0',
+      assets: [],
+      body: 'Release notes'
+    }), {status: 200, headers: {'content-type': 'application/json'}})
+  });
+  assert.equal(newer.hasUpdate, true);
+  assert.equal(newer.latestVersion, '1.5.0');
+  assert.equal(newer.downloadUrl, 'https://api.github.com/repos/Hakune027/AntigravityWallpaper/zipball/v1.5.0');
+
+  const none = await checkForUpdate({
+    repo: 'Hakune027/AntigravityWallpaper',
+    currentVersion: '1.4.0',
+    fetchImpl: async () => new Response('Not Found', {status: 404})
+  });
+  assert.equal(none.hasUpdate, false);
+  assert.equal(none.latestVersion, '1.4.0');
+});
+
+test('applyUpdate extracts a GitHub release archive and replaces plugin files atomically', async () => {
+  const work = mkdtempSync(join(tmpdir(), 'agw-test-'));
+  try {
+    const srcRoot = join(work, 'src', 'Hakune027-AntigravityWallpaper-abc123');
+    const targetDir = join(work, 'installed');
+    mkdirSync(join(srcRoot, 'sidecars', 'wallpaper'), {recursive: true});
+    mkdirSync(join(targetDir, 'sidecars', 'wallpaper'), {recursive: true});
+
+    // Existing installed version
+    writeFileSync(join(targetDir, 'plugin.json'), JSON.stringify({name: 'antigravity-wallpaper', version: '1.4.0'}));
+    writeFileSync(join(targetDir, 'sidecars', 'wallpaper', 'main.mjs'), '// old');
+
+    // New release payload
+    writeFileSync(join(srcRoot, 'plugin.json'), JSON.stringify({name: 'antigravity-wallpaper', version: '1.5.0'}));
+    writeFileSync(join(srcRoot, 'logo.svg'), '<svg/>');
+    writeFileSync(join(srcRoot, 'sidecars', 'wallpaper', 'sidecar.json'), '{}');
+    writeFileSync(join(srcRoot, 'sidecars', 'wallpaper', 'main.mjs'), '// new v1.5.0');
+    writeFileSync(join(srcRoot, 'sidecars', 'wallpaper', 'view.mjs'), '// view v1.5.0');
+    writeFileSync(join(srcRoot, 'sidecars', 'wallpaper', 'updater.mjs'), '// updater v1.5.0');
+
+    // Create zip archive using built-in OS tool
+    const zipPath = join(work, 'release.zip');
+    if (process.platform === 'win32') {
+      execFileSync('tar.exe', ['-a', '-cf', zipPath, '-C', join(work, 'src'), 'Hakune027-AntigravityWallpaper-abc123'], {windowsHide: true});
+    } else {
+      execFileSync('zip', ['-rq', zipPath, 'Hakune027-AntigravityWallpaper-abc123'], {cwd: join(work, 'src')});
+    }
+    const zipBuf = readFileSync(zipPath);
+
+    assert.equal(findExtractedPluginDir(join(work, 'src')), srcRoot);
+
+    const res = await applyUpdate(
+      {
+        hasUpdate: true,
+        latestVersion: '1.5.0',
+        downloadUrl: 'https://github.com/Hakune027/AntigravityWallpaper/releases/download/v1.5.0/antigravity-wallpaper-v1.5.0.zip'
+      },
+      {
+        targetDir,
+        currentVersion: '1.4.0',
+        validate: false,
+        fetchImpl: async () => new Response(zipBuf, {status: 200, headers: {'content-length': String(zipBuf.length)}})
+      }
+    );
+    assert.equal(res.version, '1.5.0');
+    assert.equal(JSON.parse(readFileSync(join(targetDir, 'plugin.json'), 'utf8')).version, '1.5.0');
+    assert.equal(readFileSync(join(targetDir, 'sidecars', 'wallpaper', 'main.mjs'), 'utf8'), '// new v1.5.0');
+  } finally {
+    rmSync(work, {recursive: true, force: true});
+  }
 });

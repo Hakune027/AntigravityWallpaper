@@ -1,5 +1,5 @@
 // This function is self-contained. It runs in an isolated world in the AGY main frame.
-export function mount(initial) {
+export function mount(initial, initialUpdate) {
   const D = document, W = globalThis;
   W.__antigravityWallpaper?.remove();
   const ac = new AbortController();
@@ -141,7 +141,7 @@ export function mount(initial) {
         background-color:transparent!important
       }
       & :is(.animate-overview-panel,[data-testid="overview-panel-host-sibling"],
-          .surface-composer,.agy-user-bubble,.agy-sidebar-row[data-selected="true"],.agy-card,[data-slot="card"]){
+          .agy-user-bubble,.agy-sidebar-row[data-selected="true"],.agy-card,[data-slot="card"]){
         background-color:color-mix(in srgb,var(--card,var(--background,Canvas)) 48%,transparent)!important;
         backdrop-filter:blur(16px) saturate(128%)!important
       }
@@ -149,6 +149,8 @@ export function mount(initial) {
         background-color:color-mix(in srgb,var(--card,var(--background,Canvas)) 57%,transparent)!important
       }
       & .surface-composer{
+        background-color:color-mix(in srgb,var(--card,var(--background,Canvas)) var(--agw-composer-opacity,48%),transparent)!important;
+        backdrop-filter:var(--agw-composer-filter,blur(16px) saturate(128%))!important;
         box-shadow:0 0 0 1px color-mix(in srgb,var(--foreground,CanvasText) 6%,transparent),
           0 5px 20px rgba(0,0,0,.17)!important
       }
@@ -286,8 +288,8 @@ export function mount(initial) {
           }
         }
         & .surface-composer{
-          background-color:rgba(255,255,255,.86)!important;
-          backdrop-filter:blur(22px) saturate(160%)!important;
+          background-color:color-mix(in srgb,#fff var(--agw-composer-opacity,48%),transparent)!important;
+          backdrop-filter:var(--agw-composer-filter-light,blur(16px) saturate(160%))!important;
           box-shadow:0 0 0 1px rgba(15,23,42,.08),0 8px 28px rgba(15,23,42,.08)!important
         }
         & .bg-sidebar.h-full{
@@ -343,6 +345,9 @@ export function mount(initial) {
   function clearHost(){
     D.documentElement.removeAttribute('data-agw-wallpaper-active');
     D.documentElement.removeAttribute('data-agw-theme');
+    D.documentElement.style.removeProperty('--agw-composer-opacity');
+    D.documentElement.style.removeProperty('--agw-composer-filter');
+    D.documentElement.style.removeProperty('--agw-composer-filter-light');
     if(!host)return;
     host.removeAttribute('data-agw-wallpaper-host');
     host.removeAttribute('data-agw-wallpaper-rel');
@@ -452,7 +457,10 @@ export function mount(initial) {
     }
   }
 
-  let saved=initial,draft={...initial},pending=null,working=false,gen=0;
+  const norm=s=>({composerOpacity:48,composerBlur:16,autoUpdate:true,...s});
+  let saved=norm(initial),draft={...saved},pending=null,working=false,gen=0;
+  let updateInfo={status:'idle',currentVersion:'',latestVersion:'',url:'',message:'',...(initialUpdate||{})};
+  let pendingAction=null;
   let last=Date.now(),src='',raf=0;
   const anchor=root('button'),popup=root('settings');
   D.body.append(popup);
@@ -462,7 +470,7 @@ export function mount(initial) {
   openButton.title='背景图设置';
   openButton.setAttribute('aria-label','背景图设置');
   svg(openButton,landscape,18);
-  el('style',toolbar).textContent=`button{display:grid;place-items:center;width:28px;height:28px;border:0;background:none;color:inherit;border-radius:7px;cursor:pointer;opacity:.86}button:hover,button[aria-expanded=true]{background:color-mix(in srgb,currentColor 10%,transparent);opacity:1}`;
+  el('style',toolbar).textContent=`button{position:relative;display:grid;place-items:center;width:28px;height:28px;border:0;background:none;color:inherit;border-radius:7px;cursor:pointer;opacity:.86}button:hover,button[aria-expanded=true]{background:color-mix(in srgb,currentColor 10%,transparent);opacity:1}button[data-has-update=true]::after{content:"";position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:#3b82f6}`;
   const panel=el('dialog',ui);
   panel.setAttribute('aria-label','背景图设置');
   el('style',ui).textContent=`
@@ -492,6 +500,12 @@ export function mount(initial) {
   label{margin:16px 0 0}label>span{width:52px}input[type=range]{min-width:0;flex:1;margin:0;accent-color:var(--accent);cursor:pointer}
   output{font-variant-numeric:tabular-nums;width:46px;text-align:right;color:var(--dim)}
   .fields{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin-top:2px}.fields label{gap:7px}select{flex:1;min-width:0;padding:6px}
+  .section{margin-top:16px;padding-top:12px;border-top:1px solid var(--line);font-size:12px;font-weight:600;color:var(--dim)}
+  .section + label{margin-top:10px}
+  .update-row{margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .update-btn{padding:5px 11px;font-size:12px;white-space:nowrap}
+  .update-btn.accent{background:var(--accent);color:var(--on);font-weight:600}
+  .mini-toggle{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:400;color:var(--dim)}
   footer{margin-top:18px;padding-top:14px;border-top:1px solid var(--line);display:flex;gap:9px;align-items:center}
   .status{flex:1;color:var(--dim);font-size:12px;overflow-wrap:anywhere}.primary{background:var(--accent);color:var(--on);padding:7px 19px;font-weight:600}
   `;
@@ -529,6 +543,18 @@ export function mount(initial) {
     center:'居中',top:'顶部',bottom:'底部',left:'靠左',right:'靠右',
     'top left':'左上','top right':'右上','bottom left':'左下','bottom right':'右下'
   });
+  el('div',panel,'section','输入框');
+  range('composerOpacity','不透明度',100,'%');
+  range('composerBlur','磨砂',40,' px');
+  const updateHead=el('div',panel,'section row');
+  const versionLabel=el('span',updateHead,'','更新');
+  const autoWrap=el('span',updateHead,'mini-toggle');
+  el('span',autoWrap,'','自动更新');
+  const autoToggle=el('button',autoWrap,'toggle');
+  autoToggle.setAttribute('role','switch');autoToggle.setAttribute('aria-label','自动更新');
+  const updateRow=el('div',panel,'update-row');
+  const updateMsg=el('span',updateRow,'note','通过 GitHub Release 检查更新');
+  const updateBtn=el('button',updateRow,'update-btn','检查更新');
   const foot=el('footer',panel),status=el('div',foot,'status');
   status.setAttribute('role','status');
   const cancel=el('button',foot,'','取消'),save=el('button',foot,'primary','保存');
@@ -570,6 +596,9 @@ export function mount(initial) {
       }
       if(layer.parentNode!==host)host.append(layer);
       D.documentElement.setAttribute('data-agw-theme',isDarkTheme(host)?'dark':'light');
+      D.documentElement.style.setProperty('--agw-composer-opacity',draft.composerOpacity+'%');
+      D.documentElement.style.setProperty('--agw-composer-filter',draft.composerBlur?'blur('+draft.composerBlur+'px) saturate(128%)':'none');
+      D.documentElement.style.setProperty('--agw-composer-filter-light',draft.composerBlur?'blur('+draft.composerBlur+'px) saturate(160%)':'none');
       surfaces(host);
     } else {
       layer.remove();clearHost();clearShadows();for(const n of marks)clear(n);for(const n of glassMarks)clearGlass(n);for(const n of cardMarks)clearCard(n);
@@ -586,9 +615,27 @@ export function mount(initial) {
   function schedule(){
     if(!raf)raf=requestAnimationFrame(()=>{raf=0;layout()});
   }
+  function renderUpdate(){
+    const ver=updateInfo.currentVersion?`v${updateInfo.currentVersion}`:'';
+    versionLabel.textContent=ver?`更新 · ${ver}`:'更新';
+    openButton.setAttribute('data-has-update',String(updateInfo.status==='available'));
+    openButton.title=updateInfo.status==='available'&&updateInfo.latestVersion
+      ?`背景图设置 · 有新版本 v${updateInfo.latestVersion}`:'背景图设置';
+    const busyUp=updateInfo.status==='checking'||updateInfo.status==='updating'||updateInfo.status==='updated';
+    updateMsg.textContent=updateInfo.message||'通过 GitHub Release 自动更新';
+    updateBtn.disabled=!!pending||busyUp;
+    updateBtn.classList.toggle('accent',updateInfo.status==='available');
+    if(updateInfo.status==='checking')updateBtn.textContent='检查中…';
+    else if(updateInfo.status==='updating')updateBtn.textContent='更新中…';
+    else if(updateInfo.status==='updated')updateBtn.textContent='正在重启…';
+    else if(updateInfo.status==='available')updateBtn.textContent=`更新到 v${updateInfo.latestVersion}`;
+    else updateBtn.textContent='检查更新';
+  }
   function paint(){
     for(const fn of Object.values(controls))fn();
     toggle.setAttribute('aria-checked',String(draft.enabled));
+    autoToggle.setAttribute('aria-checked',String(draft.autoUpdate));
+    renderUpdate();
     const next=draft.image||'';
     if(src!==next){
       src=next;
@@ -608,6 +655,7 @@ export function mount(initial) {
   function busy(){
     for(const n of panel.querySelectorAll('select,input,button'))n.disabled=!!pending;
     save.disabled=!!pending||working;
+    renderUpdate();
   }
   function show(){
     if(panel.open)return;
@@ -660,6 +708,17 @@ export function mount(initial) {
   },true);
   reset.onclick=()=>{gen++;working=false;busy();draft.image='';paint()};
   toggle.onclick=()=>{draft.enabled=!draft.enabled;paint()};
+  autoToggle.onclick=()=>{draft.autoUpdate=!draft.autoUpdate;paint()};
+  updateBtn.onclick=()=>{
+    if(updateInfo.status==='available'){
+      pendingAction='apply-update';
+      updateInfo={...updateInfo,status:'updating',message:`正在更新到 v${updateInfo.latestVersion}…`};
+    }else{
+      pendingAction='check-update';
+      updateInfo={...updateInfo,status:'checking',message:'正在检查更新…'};
+    }
+    renderUpdate();
+  };
   save.onclick=()=>{pending={...draft};busy();status.textContent='正在保存…'};
   cancel.onclick=hide;
   panel.oncancel=e=>{e.preventDefault();hide()};
@@ -704,14 +763,20 @@ export function mount(initial) {
     delete W.__antigravityWallpaper;
   }
   W.__antigravityWallpaper={
-    tick(){last=Date.now();layout();return {pending,editing:panel.open}},
+    tick(){
+      last=Date.now();layout();
+      const action=pendingAction;
+      pendingAction=null;
+      return {pending,editing:panel.open,action};
+    },
     ack(ok){
       if(!pending)return;
       if(ok)saved=pending;
       pending=null;busy();
       if(ok)hide();else status.textContent='未能保存，请重试';
     },
-    restore(state){saved=state;if(!panel.open){draft={...state};paint()}},
+    restore(state){saved=norm(state);if(!panel.open){draft={...saved};paint()}},
+    setUpdate(info){if(info){updateInfo={...updateInfo,...info};renderUpdate()}},
     remove
   };
   paint();

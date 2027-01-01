@@ -5,10 +5,11 @@ import {homedir,tmpdir} from 'node:os';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {executable} from './sidecars/wallpaper/launch.mjs';
 import {id,portFiles} from './sidecars/wallpaper/main.mjs';
+import {applyUpdate,checkForUpdate,getCurrentVersion,getRepo,PLUGIN_FILES} from './sidecars/wallpaper/updater.mjs';
 
 const source=dirname(fileURLToPath(import.meta.url));
 const installed=join(homedir(),'.gemini','config','plugins',id);
-const files=['logo.svg','plugin.json',...['sidecar.json','view.mjs','main.mjs','launch.mjs'].map(x=>'sidecars/wallpaper/'+x)];
+const files=PLUGIN_FILES;
 const launcherMarker='# AntigravityWallpaper launcher';
 
 export function checkNodeVersion(version=process.versions.node){
@@ -29,7 +30,7 @@ function agy(...args){
       }
       return execFileSync(bin,['plugin',...args],{stdio:'inherit'});
     }catch(e){
-      if(e?.code==='ENOENT'){lastErr=e;continue}
+      if(e?.code==='ENOENT' || (bin==='agy.cmd' && e?.status)){lastErr=e;continue}
       throw e;
     }
   }
@@ -159,6 +160,32 @@ function uninstall(){
   console.log('已卸载 AntigravityWallpaper，并清除启动入口、个人设置和壁纸副本。');
 }
 
+async function update(){
+  checkNodeVersion();
+  const currentVersion=existsSync(join(installed,'plugin.json'))
+    ? getCurrentVersion(installed)
+    : getCurrentVersion(source);
+  const repo=getRepo();
+  console.log(`正在从 GitHub Release (${repo}) 检查更新，当前版本 v${currentVersion}…`);
+  const rel=await checkForUpdate({repo,currentVersion});
+  if(!rel.hasUpdate){
+    console.log(`当前已是最新版本 (v${currentVersion})。`);
+    return;
+  }
+  console.log(`发现新版本 v${rel.latestVersion}，正在下载并校验…`);
+  if(!existsSync(installed)){
+    throw Error('尚未安装插件，请先运行 node setup.mjs install');
+  }
+  agy('disable',id);
+  try{
+    const res=await applyUpdate(rel,{targetDir:installed,currentVersion,validate:true});
+    console.log(`已更新到 v${res.version}（共更新 ${res.files.length} 个文件）。`);
+  }finally{
+    agy('enable',id);
+  }
+  shortcut(false);
+}
+
 function check(){
   console.log('平台:', process.platform, process.arch);
   console.log('Node.js:', process.versions.node);
@@ -185,6 +212,7 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   const action=process.argv[2]||'install';
   if(action==='install')install();
   else if(action==='uninstall')uninstall();
+  else if(action==='update')await update();
   else if(action==='check')check();
-  else throw Error('用法  node setup.mjs [install|uninstall|check]');
+  else throw Error('用法  node setup.mjs [install|update|uninstall|check]');
 }

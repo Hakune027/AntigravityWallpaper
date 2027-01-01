@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.4.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Run unit tests
+        run: node --test test/wallpaper.test.mjs
+
+      - name: Resolve tag and verify plugin.json version
+        id: meta
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          PKG_VER=$(node -p "JSON.parse(require('fs').readFileSync('plugin.json','utf8')).version")
+          TAG_VER="${TAG#v}"
+          echo "plugin_version=${PKG_VER}" >> "$GITHUB_OUTPUT"
+          if [ "${PKG_VER}" != "${TAG_VER}" ]; then
+            echo "::warning::plugin.json version (${PKG_VER}) differs from tag (${TAG_VER})"
+          fi
+
+      - name: Build release archive
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          STAGE="dist/AntigravityWallpaper"
+          mkdir -p "${STAGE}/sidecars/wallpaper"
+          cp plugin.json logo.svg setup.mjs install.cmd install.sh README.md "${STAGE}/"
+          cp sidecars/wallpaper/*.mjs sidecars/wallpaper/*.json "${STAGE}/sidecars/wallpaper/"
+          (cd dist && zip -r "../antigravity-wallpaper-${TAG}.zip" AntigravityWallpaper)
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          files: antigravity-wallpaper-${{ steps.meta.outputs.tag }}.zip
