@@ -22,23 +22,118 @@ export function mount(initial) {
     const line=D.createElementNS(icon.namespaceURI,'path');
     line.setAttribute('d',path);icon.append(line);parent.append(icon);
   }
+  function isOpaqueColor(color){
+    if(!color||color==='transparent'||color==='none')return false;
+    const slash=color.match(/\/\s*([\d.]+)(%?)\s*\)$/);
+    if(slash){
+      const a=parseFloat(slash[1])/(slash[2]?100:1);
+      return a>0.01;
+    }
+    const legacy=color.match(/^(?:rgba|hsla)\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\s*\)$/i);
+    if(legacy)return parseFloat(legacy[1])>0.01;
+    return /^(?:rgb|hsl|oklch|oklab|lab|lch|color)\(/i.test(color);
+  }
+  function isDarkTheme(node){
+    if(D.querySelector('html.dark,body.dark,html[data-theme="dark"],body[data-theme="dark"],#root > .dark,.dark .agy-shell'))return true;
+    if(D.querySelector('html.light,body.light,html[data-theme="light"],body[data-theme="light"],#root > .light,.light .agy-shell'))return false;
+    for(const target of [layer,node,D.body,D.documentElement]){
+      if(!target||!target.isConnected)continue;
+      const bg=getComputedStyle(target).backgroundColor||'';
+      if(!isOpaqueColor(bg))continue;
+      const rgb=bg.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i);
+      if(rgb){
+        const lum=0.2126*Number(rgb[1])+0.7152*Number(rgb[2])+0.0722*Number(rgb[3]);
+        return lum<128;
+      }
+      const srgb=bg.match(/^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/i);
+      if(srgb){
+        const lum=0.2126*Number(srgb[1])+0.7152*Number(srgb[2])+0.0722*Number(srgb[3]);
+        return lum<0.5;
+      }
+    }
+    return !!W.matchMedia?.('(prefers-color-scheme: dark)').matches;
+  }
+
   const landscape='M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM3 17l5-5 4 4 5-6 4 5M10 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0';
   const layer=root('layer'), image=el('img',layer);
   layer.setAttribute('aria-hidden','true');
-  layer.style.cssText='position:absolute;inset:0;overflow:hidden;z-index:-1;pointer-events:none;user-select:none;background:var(--background);';
+  layer.style.cssText='position:absolute;inset:0;overflow:hidden;z-index:-1;pointer-events:none;user-select:none;background:var(--background,Canvas);';
   image.style.cssText='display:block;width:100%;height:100%;max-width:none;pointer-events:none;';
   image.alt=''; image.draggable=false;
   const style=el('style',D.head,'agw-wallpaper-css');
   // A single canvas under the split layout keeps the picture aligned during panel resizes.
   style.textContent=`
     [data-agw-wallpaper-clear]{background-color:transparent!important}
-    .agy-inset-shell:has(> .agw-wallpaper-layer){
+    [data-agw-wallpaper-glass]{
+      background-color:color-mix(in srgb,var(--shell-canvas,var(--background,Canvas)) 42%,transparent)!important;
+      backdrop-filter:blur(14px) saturate(125%)!important
+    }
+    [data-agw-wallpaper-card]{
+      background-color:color-mix(in srgb,var(--card,var(--background,Canvas)) 62%,transparent)!important;
+      backdrop-filter:blur(18px) saturate(135%)!important
+    }
+    [data-agw-wallpaper-rel]{position:relative!important}
+    /* Direct backdrop-filter avoids Chromium losing ::before blur during pop-in animations.
+       Only switch a parent popup to ::before if it actually hosts a nested child popup inside its own DOM subtree. */
+    :root[data-agw-wallpaper-active] :is(
+      [role="menu"],
+      [role="listbox"],
+      [role="tooltip"],
+      [data-radix-menu-content],
+      [data-radix-select-content],
+      [data-radix-popover-content],
+      [data-radix-hover-card-content],
+      [data-radix-tooltip-content],
+      [data-radix-popper-content-wrapper] > :is([role="menu"],[role="listbox"],[role="dialog"],[role="tooltip"],[data-state="open"],[data-state="delayed-open"],[data-state="instant-open"]),
+      [data-slot="dropdown-menu-content"],
+      [data-slot="dropdown-menu-sub-content"],
+      [data-slot="context-menu-content"],
+      [data-slot="context-menu-sub-content"],
+      [data-slot="popover-content"],
+      [data-slot="select-content"],
+      [data-slot="tooltip-content"]
+    ){
+      background-color:color-mix(in srgb,var(--popover,var(--card,var(--background,Canvas))) 74%,transparent)!important;
+      backdrop-filter:blur(22px) saturate(140%)!important;
+      &:has([role="menu"],[role="listbox"],[role="dialog"],[role="tooltip"],[data-radix-menu-content],[data-radix-popover-content],[data-radix-hover-card-content],[data-radix-popper-content-wrapper]){
+        background-color:transparent!important;
+        backdrop-filter:none!important;
+        animation:none!important;
+        &::before{
+          content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;
+          background-color:color-mix(in srgb,var(--popover,var(--card,var(--background,Canvas))) 74%,transparent);
+          backdrop-filter:blur(22px) saturate(140%)
+        }
+      }
+    }
+    :root[data-agw-wallpaper-active] :is([role="dialog"],[role="alertdialog"],[data-slot="dialog-content"]){
+      background-color:color-mix(in srgb,var(--popover,var(--card,var(--background,Canvas))) 74%,transparent)!important;
+      backdrop-filter:blur(22px) saturate(138%)!important
+    }
+    :root[data-agw-wallpaper-active] :is([role="dialog"],[role="alertdialog"]) :is(
+      [class*="bg-background"],
+      [class*="bg-sidebar"],
+      [class*="bg-shell-canvas"],
+      [class*="bg-surface"]
+    ):not(button):not([role="button"]):not([role="switch"]):not([role="tab"]):not(input):not(textarea):not(select){
+      background-color:transparent!important
+    }
+    [data-agw-wallpaper-host]{
       isolation:isolate;
+      --diffs-bg:transparent;
+      --diffs-dark-bg:transparent;
+      --diffs-light-bg:transparent;
+      --diffs-bg-buffer:transparent;
+      --diffs-bg-context:transparent;
+      --diffs-bg-context-number:transparent;
+      & :is([data-diffs],[data-diffs-header],[data-code],[data-column-number],[data-gutter]){
+        background-color:transparent!important
+      }
       & > .agw-wallpaper-layer::after{
         content:"";position:absolute;inset:0 0 auto;height:var(--agw-title-height,46px);
-        background:color-mix(in srgb,var(--shell-canvas,var(--background)) 34%,transparent);
+        background:color-mix(in srgb,var(--shell-canvas,var(--background,Canvas)) 34%,transparent);
         backdrop-filter:blur(14px) saturate(125%);
-        box-shadow:inset 0 -1px color-mix(in srgb,var(--foreground) 8%,transparent)
+        box-shadow:inset 0 -1px color-mix(in srgb,var(--foreground,CanvasText) 8%,transparent)
       }
       & > .absolute.z-50 [class*="shell-canvas"],
       & .agy-user-bubble-frame,
@@ -46,19 +141,16 @@ export function mount(initial) {
         background-color:transparent!important
       }
       & :is(.animate-overview-panel,[data-testid="overview-panel-host-sibling"],
-          .surface-composer,.agy-user-bubble,.agy-sidebar-row[data-selected="true"]){
-        background-color:color-mix(in srgb,var(--card,var(--background)) 48%,transparent)!important;
+          .surface-composer,.agy-user-bubble,.agy-sidebar-row[data-selected="true"],.agy-card,[data-slot="card"]){
+        background-color:color-mix(in srgb,var(--card,var(--background,Canvas)) 48%,transparent)!important;
         backdrop-filter:blur(16px) saturate(128%)!important
       }
       & .animate-overview-panel{
-        background-color:color-mix(in srgb,var(--card,var(--background)) 57%,transparent)!important
+        background-color:color-mix(in srgb,var(--card,var(--background,Canvas)) 57%,transparent)!important
       }
       & .surface-composer{
-        box-shadow:0 0 0 1px color-mix(in srgb,var(--foreground) 15%,transparent),
+        box-shadow:0 0 0 1px color-mix(in srgb,var(--foreground,CanvasText) 6%,transparent),
           0 5px 20px rgba(0,0,0,.17)!important
-      }
-      & .surface-composer:focus-within{
-        outline:1px solid color-mix(in srgb,var(--foreground) 26%,transparent)
       }
       & .agy-sidebar-raised[data-testid="new-conversation-button"]{
         background:transparent!important;
@@ -67,7 +159,7 @@ export function mount(initial) {
       }
       & .agy-sidebar-raised[data-testid="new-conversation-button"]:hover,
       & .agy-sidebar-row:not([data-selected="true"]):hover{
-        background-color:color-mix(in srgb,var(--foreground) 8%,transparent)!important
+        background-color:color-mix(in srgb,var(--foreground,CanvasText) 8%,transparent)!important
       }
       & .agy-sidebar-row :is(.agy-row-actions,.agy-row-shortcut-badge)::before{
         background:none!important
@@ -76,8 +168,8 @@ export function mount(initial) {
         min-width:3rem;justify-content:flex-end
       }
       & .agy-sidebar-row[data-selected="true"]{
-        background-color:color-mix(in srgb,var(--foreground) 13%,transparent)!important;
-        box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--foreground) 14%,transparent)!important
+        background-color:color-mix(in srgb,var(--foreground,CanvasText) 12%,transparent)!important;
+        box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--foreground,CanvasText) 6%,transparent)!important
       }
       & .bg-sidebar.h-full,
       & .bg-sidebar.h-full .bg-sidebar,
@@ -89,81 +181,286 @@ export function mount(initial) {
       & .bg-sidebar.h-full .bg-sidebar:has(> [class*="group/section-header"]){
         backdrop-filter:blur(10px)
       }
+      & .monaco-editor,
+      & .monaco-diff-editor,
+      & .cm-editor{
+        background-color:color-mix(in srgb,var(--card,var(--background,Canvas)) 54%,transparent)!important;
+        backdrop-filter:blur(14px) saturate(125%)!important
+      }
+      & .monaco-editor .monaco-editor-background,
+      & .monaco-editor .margin,
+      & .monaco-editor .inputarea.ime-input,
+      & .cm-editor .cm-gutters,
+      & .cm-editor .cm-scroller{
+        background-color:transparent!important
+      }
+      & pre{
+        background-color:color-mix(in srgb,var(--card,var(--background,Canvas)) 54%,transparent)!important;
+        backdrop-filter:blur(14px) saturate(125%)!important
+      }
+      & div[class*="rounded-"]:has(> pre),
+      & div[class*="rounded-"]:has(> div > pre){
+        background-color:color-mix(in srgb,var(--card,var(--background,Canvas)) 54%,transparent)!important;
+        backdrop-filter:blur(16px) saturate(130%)!important;
+        & pre, & > div{
+          background-color:transparent!important;
+          backdrop-filter:none!important
+        }
+        & .pointer-events-none.absolute.bottom-0{
+          background-image:none!important
+        }
+      }
       & .agy-sheet .relative.self-stretch > .absolute.bottom-0.pointer-events-none.z-10:is(.left-4,.inset-x-4){
         background-image:none!important
       }
+    }
+    :root[data-agw-wallpaper-active][data-agw-theme="light"]{
+      & :is(
+        [role="menu"],
+        [role="listbox"],
+        [role="tooltip"],
+        [data-radix-menu-content],
+        [data-radix-select-content],
+        [data-radix-popover-content],
+        [data-radix-hover-card-content],
+        [data-radix-tooltip-content],
+        [data-radix-popper-content-wrapper] > :is([role="menu"],[role="listbox"],[role="dialog"],[role="tooltip"],[data-state="open"],[data-state="delayed-open"],[data-state="instant-open"]),
+        [data-slot="dropdown-menu-content"],
+        [data-slot="dropdown-menu-sub-content"],
+        [data-slot="context-menu-content"],
+        [data-slot="context-menu-sub-content"],
+        [data-slot="popover-content"],
+        [data-slot="select-content"],
+        [data-slot="tooltip-content"]
+      ){
+        background-color:rgba(255,255,255,.88)!important;
+        backdrop-filter:blur(24px) saturate(160%)!important;
+        box-shadow:0 10px 32px rgba(15,23,42,.12),0 0 0 1px rgba(15,23,42,.08)!important;
+        &:has([role="menu"],[role="listbox"],[role="dialog"],[role="tooltip"],[data-radix-menu-content],[data-radix-popover-content],[data-radix-hover-card-content],[data-radix-popper-content-wrapper]){
+          background-color:transparent!important;
+          backdrop-filter:none!important;
+          &::before{
+            background-color:rgba(255,255,255,.88);
+            backdrop-filter:blur(24px) saturate(160%)
+          }
+        }
+      }
+      & :is([role="dialog"],[role="alertdialog"],[data-slot="dialog-content"]){
+        background-color:rgba(255,255,255,.88)!important;
+        backdrop-filter:blur(24px) saturate(160%)!important;
+        box-shadow:0 12px 36px rgba(15,23,42,.12),0 0 0 1px rgba(15,23,42,.08)!important
+      }
+      & [data-agw-wallpaper-glass]{
+        background-color:rgba(255,255,255,.72)!important;
+        backdrop-filter:blur(18px) saturate(160%)!important
+      }
+      & [data-agw-wallpaper-card]{
+        background-color:rgba(255,255,255,.84)!important;
+        backdrop-filter:blur(22px) saturate(160%)!important;
+        box-shadow:0 0 0 1px rgba(15,23,42,.08),0 8px 28px rgba(15,23,42,.08)!important
+      }
+      & [data-agw-wallpaper-host]{
+        & > .agw-wallpaper-layer::before{
+          content:"";position:absolute;inset:0;
+          background:rgba(255,255,255,.42);pointer-events:none
+        }
+        & > .agw-wallpaper-layer::after{
+          background:rgba(255,255,255,.72);
+          backdrop-filter:blur(18px) saturate(160%);
+          box-shadow:inset 0 -1px rgba(15,23,42,.07)
+        }
+        & :is(.animate-overview-panel,[data-testid="overview-panel-host-sibling"],
+            .agy-user-bubble,.agy-card,[data-slot="card"],pre,
+            .monaco-editor,.monaco-diff-editor,.cm-editor,
+            div[class*="rounded-"]:has(> pre),div[class*="rounded-"]:has(> div > pre)){
+          background-color:rgba(255,255,255,.78)!important;
+          backdrop-filter:blur(20px) saturate(155%)!important;
+          box-shadow:0 0 0 1px rgba(15,23,42,.06),0 4px 18px rgba(15,23,42,.05)!important
+        }
+        & div[class*="rounded-"]:has(> pre),
+        & div[class*="rounded-"]:has(> div > pre){
+          & pre, & > div{
+            background-color:transparent!important;
+            backdrop-filter:none!important;
+            box-shadow:none!important
+          }
+        }
+        & .surface-composer{
+          background-color:rgba(255,255,255,.86)!important;
+          backdrop-filter:blur(22px) saturate(160%)!important;
+          box-shadow:0 0 0 1px rgba(15,23,42,.08),0 8px 28px rgba(15,23,42,.08)!important
+        }
+        & .bg-sidebar.h-full{
+          background-color:rgba(255,255,255,.52)!important;
+          backdrop-filter:blur(16px) saturate(145%)!important;
+          box-shadow:inset -1px 0 rgba(15,23,42,.06)
+        }
+        & .agy-sidebar-raised[data-testid="new-conversation-button"]:hover,
+        & .agy-sidebar-row:not([data-selected="true"]):hover{
+          background-color:rgba(255,255,255,.55)!important
+        }
+        & .agy-sidebar-row[data-selected="true"]{
+          background-color:rgba(255,255,255,.84)!important;
+          box-shadow:0 0 0 1px rgba(15,23,42,.06),0 1px 4px rgba(15,23,42,.08)!important
+        }
+      }
     }`;
-  const marks=new Set();
+  const marks=new Set(), glassMarks=new Set(), cardMarks=new Set(), shadowStyles=new Map();
+  const structuralTags=new Set(['DIV','MAIN','SECTION','ASIDE','HEADER','ARTICLE','TABLE']);
+  const protectedSelector='dialog,[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[role="tooltip"],[role="tablist"],[data-radix-popper-content-wrapper],.agy-card,pre,[contenteditable="true"],.monaco-editor,.cm-editor,.surface-composer,.xterm,.bg-sidebar.h-full,.animate-overview-panel,.agy-user-bubble-frame,iframe,webview,canvas,button,input,textarea,select';
+  const shadowCss=`
+    :host,*,::before,::after{
+      --diffs-bg:transparent!important;
+      --diffs-dark-bg:transparent!important;
+      --diffs-light-bg:transparent!important;
+      --diffs-bg-buffer:transparent!important;
+      --diffs-bg-context:transparent!important;
+      --diffs-bg-context-number:transparent!important;
+      --diffs-bg-addition-number:transparent!important;
+      --diffs-bg-deletion-number:transparent!important;
+      --diffs-bg-separator:transparent!important;
+    }
+    :host,[data-diffs],[data-diffs-header],[data-code],[data-column-number],[data-gutter],pre{
+      background-color:transparent!important;
+    }
+  `;
+  function syncShadow(n){
+    const sr=n.shadowRoot;
+    if(!sr)return;
+    const prev=shadowStyles.get(sr);
+    if(prev?.isConnected)return;
+    const s=D.createElement('style');
+    s.dataset.agwShadow='';
+    s.textContent=shadowCss;
+    sr.append(s);
+    shadowStyles.set(sr,s);
+  }
+  function clearShadows(){
+    for(const s of shadowStyles.values())s.remove();
+    shadowStyles.clear();
+  }
+  let host=null;
+  function clearHost(){
+    D.documentElement.removeAttribute('data-agw-wallpaper-active');
+    D.documentElement.removeAttribute('data-agw-theme');
+    if(!host)return;
+    host.removeAttribute('data-agw-wallpaper-host');
+    host.removeAttribute('data-agw-wallpaper-rel');
+    host=null;
+  }
   function clear(n){
     n.removeAttribute('data-agw-wallpaper-clear');
     marks.delete(n);
   }
-  // Only clear large structural backgrounds. Leave editors, bubbles, dialogs and cards alone.
+  function clearGlass(n){
+    n.removeAttribute('data-agw-wallpaper-glass');
+    glassMarks.delete(n);
+  }
+  function clearCard(n){
+    n.removeAttribute('data-agw-wallpaper-card');
+    cardMarks.delete(n);
+  }
+  // Only clear large structural backgrounds and top page headers. Leave editors, bubbles, dialogs and cards alone.
   function surfaces(sheet){
-    const r=sheet.getBoundingClientRect(), selected=new Set();
-    const title=sheet.querySelector('[class*="container/titlebar"]');
+    const r=sheet.getBoundingClientRect(), selected=new Set(), selectedGlass=new Set(), selectedCards=new Set();
+    if(r.width<=0||r.height<=0)return;
+    const title=sheet.querySelector('[class*="container/titlebar"]')||sheet.querySelector('header');
     const top=title?Math.min(70,Math.max(0,title.getBoundingClientRect().bottom-r.top)):0;
     const height=(top||46)+'px';
     if(layer.style.getPropertyValue('--agw-title-height')!==height)layer.style.setProperty('--agw-title-height',height);
     const check=n=>{
-      if(selected.has(n)||!sheet.contains(n)||n===sheet||n===layer||n.tagName!=='DIV')return;
-      if(n.closest('dialog,[role="dialog"],[role="menu"],.agy-card,pre,[contenteditable="true"],.monaco-editor,.surface-composer,.xterm,.bg-sidebar.h-full,.animate-overview-panel,.agy-user-bubble-frame'))return;
+      if(!sheet.contains(n)||n===sheet||n===layer||n.dataset?.agwRoot)return;
+      if(n.shadowRoot){
+        syncShadow(n);
+        selected.add(n);
+        const p=n.parentElement;
+        if(p&&sheet.contains(p)&&p!==sheet&&!selected.has(p)&&!selectedCards.has(p)){
+          const pcss=getComputedStyle(p);
+          if(marks.has(p)||cardMarks.has(p)||isOpaqueColor(pcss.backgroundColor))selectedCards.add(p);
+        }
+        return;
+      }
+      if(selected.has(n)||selectedGlass.has(n)||selectedCards.has(n)||!structuralTags.has(n.tagName))return;
+      if(n.closest(protectedSelector))return;
       const b=n.getBoundingClientRect();
-      if(b.height<r.height*.53||b.width<Math.min(260,r.width*.35)||b.left>=r.right||b.right<=r.left)return;
+      if(b.left>=r.right||b.right<=r.left)return;
       const css=getComputedStyle(n);
-      if(['fixed','sticky'].includes(css.position)||css.backgroundImage!=='none')return;
-      if(!marks.has(n)&&!css.backgroundColor.startsWith('rgb(')&&!css.backgroundColor.startsWith('color('))return;
-      selected.add(n);
+      if(css.position==='fixed'||css.backgroundImage!=='none')return;
+      const isTracked=marks.has(n)||glassMarks.has(n)||cardMarks.has(n);
+      if(!isTracked&&!isOpaqueColor(css.backgroundColor))return;
+      const isLargePane=css.position!=='sticky'&&b.height>=r.height*.45&&b.width>=Math.min(220,r.width*.24);
+      if(isLargePane){
+        selected.add(n);
+        return;
+      }
+      const isTopHeader=b.top<=r.top+160&&b.height>=28&&b.height<=260&&b.width>=Math.min(240,r.width*.24)&&
+        parseFloat(css.borderBottomLeftRadius)<=2&&parseFloat(css.borderBottomRightRadius)<=2&&
+        !n.querySelector(':scope > input, :scope > textarea');
+      if(isTopHeader){
+        if(css.position==='sticky')selectedGlass.add(n);
+        else selected.add(n);
+        return;
+      }
+      const radius=parseFloat(css.borderTopLeftRadius)||0;
+      const hasFrame=css.boxShadow!=='none'||parseFloat(css.borderTopWidth)>0;
+      const isInlineCard=radius>=10&&hasFrame&&b.height>=52&&b.height<r.height*.65&&b.width>=Math.min(280,r.width*.24)&&
+        !n.querySelector(':scope > input, :scope > textarea');
+      if(isInlineCard){
+        selectedCards.add(n);
+      }
     };
-    for(const fx of [.06,.32,.58,.81,.95]){
-      for(const n of D.elementsFromPoint(r.left+r.width*fx,r.top+r.height*.48)){
-        if(n===sheet)break;
-        check(n);
+    for(const fy of [.06,.12,.24,.5,.72,.79,.85]){
+      const y=r.top+r.height*fy;
+      for(const fx of [.06,.25,.42,.58,.72,.85,.94]){
+        for(const n of D.elementsFromPoint(r.left+r.width*fx,y)){
+          if(n===sheet)break;
+          check(n);
+        }
+      }
+    }
+    for(const n of sheet.querySelectorAll('diffs-container,[data-diffs]'))check(n);
+    // Also clear large opaque structural panes inside open modal dialogs (e.g. Settings) so dialog frosted glass shows cleanly.
+    for(const dlg of D.querySelectorAll('[role="dialog"],[role="alertdialog"]')){
+      const dr=dlg.getBoundingClientRect();
+      if(dr.width<360||dr.height<260)continue;
+      for(const n of dlg.querySelectorAll('div,main,section,aside,nav,header')){
+        if(selected.has(n)||n.dataset?.agwRoot)continue;
+        if(n.closest('button,[role="button"],[role="switch"],[role="tab"],[role="tablist"],input,textarea,select,pre,.monaco-editor,.cm-editor,.xterm'))continue;
+        const b=n.getBoundingClientRect();
+        if(b.height<dr.height*.45||b.width<dr.width*.18)continue;
+        const css=getComputedStyle(n);
+        if(css.backgroundImage!=='none')continue;
+        if(!marks.has(n)&&!isOpaqueColor(css.backgroundColor))continue;
+        selected.add(n);
       }
     }
     // A floating panel can temporarily obscure a sampling point.
     for(const n of marks) if(n.isConnected)check(n);
+    for(const n of glassMarks) if(n.isConnected)check(n);
+    for(const n of cardMarks) if(n.isConnected)check(n);
     for(const n of marks) if(!selected.has(n))clear(n);
+    for(const n of glassMarks) if(!selectedGlass.has(n))clearGlass(n);
+    for(const n of cardMarks) if(!selectedCards.has(n))clearCard(n);
     for(const n of selected)if(!marks.has(n)){
       n.setAttribute('data-agw-wallpaper-clear','');marks.add(n);
     }
+    for(const n of selectedGlass)if(!glassMarks.has(n)){
+      n.setAttribute('data-agw-wallpaper-glass','');glassMarks.add(n);
+    }
+    for(const n of selectedCards)if(!cardMarks.has(n)){
+      n.setAttribute('data-agw-wallpaper-card','');cardMarks.add(n);
+    }
   }
 
-  // Local bundled scenery, drawn once. No images are fetched.
-  let scenery;
-  function mountains(){
-    if(scenery)return scenery;
-    const canvas=el('canvas');canvas.width=1920;canvas.height=1080;
-    const c=canvas.getContext('2d'),sky=c.createLinearGradient(0,0,0,1080);
-    for(const [stop,col] of [[0,'#142347'],[.39,'#5261a1'],[.63,'#ec9c8b'],[.8,'#ffdca0'],[1,'#536299']])sky.addColorStop(stop,col);
-    c.fillStyle=sky;c.fillRect(0,0,1920,1080);
-    let seed=724;
-    const rand=()=>((seed=seed*16807%2147483647)/2147483647);
-    for(let i=0;i<470;i++){
-      c.fillStyle='rgba(255,255,255,'+rand()*.9+')';
-      c.beginPath();c.arc(rand()*1920,rand()*490,rand()*1.6,0,Math.PI*2);c.fill();
-    }
-    c.fillStyle='#fff4d6';c.beginPath();c.arc(1430,390,100,0,Math.PI*2);c.fill();
-    ['#9b7191','#715b88','#444776','#24345c','#111f39'].forEach((color,i)=>{
-      c.fillStyle=color;c.beginPath();c.moveTo(0,1080);
-      let noise=0;
-      for(let x=0;x<=1920;x+=2){
-        noise=noise*.97+rand()*6-3;
-        c.lineTo(x,575+i*91+76*Math.sin(x/322+i*1.6)+53*Math.cos(x/121+i)+13*Math.sin(x/41+i)+noise);
-      }
-      c.lineTo(1920,1080);c.fill();
-    });
-    return scenery=canvas.toDataURL('image/webp',.9);
-  }
   let saved=initial,draft={...initial},pending=null,working=false,gen=0;
-  let last=Date.now(),src='';
+  let last=Date.now(),src='',raf=0;
   const anchor=root('button'),popup=root('settings');
   D.body.append(popup);
   anchor.style.cssText='display:flex;flex:none;margin-left:4px;color:inherit;-webkit-app-region:no-drag';
   const toolbar=anchor.attachShadow({mode:'open'}),ui=popup.attachShadow({mode:'open'});
   const openButton=el('button',toolbar);
-  openButton.title='背景图  ·  Ctrl + Alt + B';
-  openButton.setAttribute('aria-label','背景图设置');openButton.setAttribute('aria-keyshortcuts','Control+Alt+B');
+  openButton.title='背景图设置';
+  openButton.setAttribute('aria-label','背景图设置');
   svg(openButton,landscape,18);
   el('style',toolbar).textContent=`button{display:grid;place-items:center;width:28px;height:28px;border:0;background:none;color:inherit;border-radius:7px;cursor:pointer;opacity:.86}button:hover,button[aria-expanded=true]{background:color-mix(in srgb,currentColor 10%,transparent);opacity:1}`;
   const panel=el('dialog',ui);
@@ -172,7 +469,7 @@ export function mount(initial) {
   *{box-sizing:border-box;font:inherit;color:inherit}
   dialog{--ink:#20222a;--dim:#656874;--line:#e1e3e9;--tint:#f2f4f8;--accent:#345bb8;--on:#fff;
     color:var(--ink);background:#fff;width:min(348px,calc(100vw - 24px));padding:18px 20px;
-    font:13px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;margin:0;position:fixed;inset:auto;
+    font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei UI",sans-serif;margin:0;position:fixed;inset:auto;
     max-height:calc(100dvh - 24px);overflow:auto;border:1px solid var(--line);border-radius:18px;
     box-shadow:0 12px 55px #0003,0 1px 5px #0001;-webkit-app-region:no-drag;color-scheme:light}
   dialog.dark{--ink:#ebedf5;--dim:#acb0be;--line:#383b44;--tint:#2b2e37;--accent:#afc6ff;--on:#102649;background:#202229;color-scheme:dark}
@@ -209,7 +506,7 @@ export function mount(initial) {
   const choose=el('span',preview,'choose');svg(choose,'M12 4v16M4 12h16',14);el('span',choose,'','选择图片');
   const note=el('div',panel,'row');
   el('span',note,'note','本地图片 · 支持拖放');
-  const reset=el('button',note,'link','使用默认山景');
+  const reset=el('button',note,'link','清除图片');
   const controls={};
   function range(name,title,max,unit){
     const row=el('label',panel);
@@ -219,7 +516,7 @@ export function mount(initial) {
     controls[name]=()=>{n.value=draft[name];value.value=draft[name]+unit};
     n.oninput=()=>{draft[name]=Number(n.value);paint()};
   }
-  range('opacity','不透明度',80,'%');range('blur','模糊',32,' px');
+  range('opacity','不透明度',100,'%');range('blur','模糊',32,' px');
   const fields=el('div',panel,'fields');
   function select(name,title,options){
     const row=el('label',fields,'',title),n=el('select',row);n.name=name;
@@ -228,38 +525,78 @@ export function mount(initial) {
     n.onchange=()=>{draft[name]=n.value;paint()};
   }
   select('fit','缩放',{cover:'铺满',contain:'适应',fill:'拉伸'});
-  select('position','位置',{center:'居中',top:'顶部',bottom:'底部',left:'靠左',right:'靠右'});
+  select('position','位置',{
+    center:'居中',top:'顶部',bottom:'底部',left:'靠左',right:'靠右',
+    'top left':'左上','top right':'右上','bottom left':'左下','bottom right':'右下'
+  });
   const foot=el('footer',panel),status=el('div',foot,'status');
   status.setAttribute('role','status');
   const cancel=el('button',foot,'','取消'),save=el('button',foot,'primary','保存');
-  const hint=()=>draft.enabled?'仅保存在本机':'背景已关闭';
+  const hint=()=>!draft.enabled?'背景已关闭':draft.image?'仅保存在本机':'请选择本地图片';
+  function findToolbar(){
+    return D.querySelector('.absolute.left-0.top-0.z-50 > .flex.items-center.pl-2')
+      || D.querySelector('.absolute.left-0.top-0.z-50 > .flex.items-center')
+      || D.querySelector('[class*="container/titlebar"] > .flex.items-center')
+      || D.querySelector('[class*="container/titlebar"] .flex.items-center');
+  }
+  function findSheet(){
+    return D.querySelector('#root .agy-sheet')
+      || D.querySelector('#root .agy-inset-shell')
+      || D.querySelector('#root .agy-shell')
+      || D.querySelector('#root [data-testid="app-shell"]');
+  }
   function layout(){
-    const bar=D.querySelector('.absolute.left-0.top-0.z-50 > .flex.items-center.pl-2');
+    const bar=findToolbar();
     if(bar && bar.querySelector('button') && anchor.parentNode!==bar)bar.append(anchor);
     if(bar){
       const side=D.querySelector('.bg-sidebar.h-full')?.getBoundingClientRect();
-      const show=side && side.width>200 && side.right>=bar.getBoundingClientRect().left+bar.offsetWidth-(anchor.offsetWidth?32:0)+33;
-      anchor.style.display=show?'flex':'none';
+      if(side){
+        const show=side.width>200 && side.right>=bar.getBoundingClientRect().left+bar.offsetWidth-(anchor.offsetWidth?32:0)+33;
+        anchor.style.display=show?'flex':'none';
+      }else{
+        anchor.style.display='flex';
+      }
     }
-    const sheet=D.querySelector('#root .agy-sheet')||D.querySelector('#root .agy-inset-shell');
-    if(sheet && draft.enabled && draft.opacity>0){
-      const surface=sheet.closest('.agy-inset-shell')||sheet;
-      if(layer.parentNode!==surface)surface.append(layer);
-      surfaces(sheet);
+    const sheet=findSheet();
+    if(sheet && draft.enabled && draft.image && draft.opacity>0){
+      const surface=sheet.closest('.agy-inset-shell')||sheet.closest('.agy-shell')||sheet;
+      D.documentElement.setAttribute('data-agw-wallpaper-active','');
+      if(host!==surface){
+        clearHost();
+        D.documentElement.setAttribute('data-agw-wallpaper-active','');
+        host=surface;
+        host.setAttribute('data-agw-wallpaper-host','');
+        if(getComputedStyle(host).position==='static')host.setAttribute('data-agw-wallpaper-rel','');
+      }
+      if(layer.parentNode!==host)host.append(layer);
+      D.documentElement.setAttribute('data-agw-theme',isDarkTheme(host)?'dark':'light');
+      surfaces(host);
     } else {
-      layer.remove();for(const n of marks)clear(n);
+      layer.remove();clearHost();clearShadows();for(const n of marks)clear(n);for(const n of glassMarks)clearGlass(n);for(const n of cardMarks)clearCard(n);
     }
     if(panel.open){
+      panel.classList.toggle('dark',isDarkTheme(host));
       const rect=anchor.getBoundingClientRect();
-      panel.style.left=Math.max(12,Math.min(rect.left||24,innerWidth-panel.offsetWidth-12))+'px';
-      panel.style.top=Math.max(12,Math.min(rect.bottom+10||48,innerHeight-panel.offsetHeight-12))+'px';
+      const left=rect.width?rect.left:24;
+      const top=rect.height?rect.bottom+10:48;
+      panel.style.left=Math.max(12,Math.min(left,innerWidth-panel.offsetWidth-12))+'px';
+      panel.style.top=Math.max(12,Math.min(top,innerHeight-panel.offsetHeight-12))+'px';
     }
+  }
+  function schedule(){
+    if(!raf)raf=requestAnimationFrame(()=>{raf=0;layout()});
   }
   function paint(){
     for(const fn of Object.values(controls))fn();
     toggle.setAttribute('aria-checked',String(draft.enabled));
-    const next=draft.image||mountains();
-    if(src!==next){src=next;thumb.src=next;image.src=next}
+    const next=draft.image||'';
+    if(src!==next){
+      src=next;
+      if(next){thumb.src=next;image.src=next}
+      else{thumb.removeAttribute('src');image.removeAttribute('src')}
+    }
+    thumb.style.display=next?'block':'none';
+    reset.hidden=!next;
     image.style.opacity=draft.opacity/100;
     image.style.objectFit=thumb.style.objectFit=draft.fit;
     image.style.objectPosition=thumb.style.objectPosition=draft.position;
@@ -275,7 +612,7 @@ export function mount(initial) {
   function show(){
     if(panel.open)return;
     draft={...saved};
-    panel.classList.toggle('dark',!!D.querySelector('body.dark,html.dark,#root .dark .agy-shell'));
+    panel.classList.toggle('dark',isDarkTheme(host));
     openButton.setAttribute('aria-expanded','true');
     panel.showModal();paint();busy();
   }
@@ -321,7 +658,7 @@ export function mount(initial) {
     e.preventDefault();e.stopImmediatePropagation();
     if(type==='drop')pick(e.dataTransfer.files[0]);
   },true);
-  reset.onclick=()=>{gen++;working=false;busy();draft.image='';draft.enabled=true;if(!draft.opacity)draft.opacity=16;paint()};
+  reset.onclick=()=>{gen++;working=false;busy();draft.image='';paint()};
   toggle.onclick=()=>{draft.enabled=!draft.enabled;paint()};
   save.onclick=()=>{pending={...draft};busy();status.textContent='正在保存…'};
   cancel.onclick=hide;
@@ -333,20 +670,36 @@ export function mount(initial) {
   };
   openButton.onclick=show;
   listen(W,'keydown',e=>{
-    if(e.ctrlKey&&e.altKey&&!e.shiftKey&&!e.metaKey&&e.code==='KeyB'){
-      e.preventDefault();e.stopImmediatePropagation();
-      if(!e.repeat)panel.open?hide():show();
-    } else if(panel.open && e.key==='Escape'){
+    if(panel.open && e.key==='Escape'){
       e.preventDefault();e.stopImmediatePropagation();hide();
     } else if(panel.open && e.composedPath().includes(panel))e.stopPropagation();
   },true);
-  listen(W,'resize',layout);
+  listen(W,'resize',schedule);
+  const mo=new MutationObserver(records=>{
+    for(const rec of records){
+      const t=rec.target;
+      if(t?.dataset?.agwRoot||t===layer||t===style)continue;
+      if(rec.type==='attributes'&&rec.attributeName?.startsWith('data-agw-'))continue;
+      schedule();
+      break;
+    }
+  });
+  const obsRoot=D.body||D.getElementById('root');
+  if(obsRoot)mo.observe(obsRoot,{childList:true,subtree:true,attributes:true,attributeFilter:['class','data-theme']});
+  const ro=typeof ResizeObserver==='function'?new ResizeObserver(schedule):null;
+  ro?.observe(D.documentElement);
   const watchdog=setInterval(()=>{
     if(Date.now()-last>25000)remove();
   },5000);
   function remove(){
-    clearInterval(watchdog);ac.abort();gen++;
+    clearInterval(watchdog);cancelAnimationFrame(raf);
+    mo.disconnect();ro?.disconnect();
+    ac.abort();gen++;
     for(const n of marks)clear(n);
+    for(const n of glassMarks)clearGlass(n);
+    for(const n of cardMarks)clearCard(n);
+    clearShadows();
+    clearHost();
     panel.close();anchor.remove();popup.remove();style.remove();layer.remove();
     delete W.__antigravityWallpaper;
   }

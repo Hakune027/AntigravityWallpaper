@@ -7,24 +7,46 @@ import {mount} from './view.mjs';
 export const id = 'antigravity-wallpaper';
 const data = join(homedir(), '.gemini', 'antigravity', 'plugin_data', id);
 const settings = join(data, 'settings.json');
-const portFile = join(process.env.APPDATA || join(homedir(),'AppData','Roaming'), 'Antigravity','DevToolsActivePort');
 const maxLength = 12 * 1024 * 1024;
 const world = 'agw-wallpaper-v1';
 const key = 'globalThis.__antigravityWallpaper';
+const positions = ['center','top','bottom','left','right','top left','top right','bottom left','bottom right'];
+const loopbackHosts = new Set(['127.0.0.1','localhost','[::1]']);
 const defaults = {enabled:true, image:'', opacity:16, blur:0, fit:'cover', position:'center'};
+
+export function portFiles(platform=process.platform, env=process.env, home=homedir()) {
+  const candidates = [];
+  if (env.ANTIGRAVITY_DEVTOOLS_PORT_FILE) candidates.push(env.ANTIGRAVITY_DEVTOOLS_PORT_FILE);
+  if (env.ANTIGRAVITY_USER_DATA_DIR) candidates.push(join(env.ANTIGRAVITY_USER_DATA_DIR, 'DevToolsActivePort'));
+  if (platform === 'win32') {
+    const appData = env.APPDATA || join(home, 'AppData', 'Roaming');
+    const localAppData = env.LOCALAPPDATA || join(home, 'AppData', 'Local');
+    candidates.push(
+      join(appData, 'Antigravity', 'DevToolsActivePort'),
+      join(localAppData, 'Antigravity', 'DevToolsActivePort')
+    );
+  } else if (platform === 'darwin') {
+    candidates.push(join(home, 'Library', 'Application Support', 'Antigravity', 'DevToolsActivePort'));
+  } else {
+    const xdg = env.XDG_CONFIG_HOME || join(home, '.config');
+    candidates.push(join(xdg, 'Antigravity', 'DevToolsActivePort'));
+    if (env.XDG_CONFIG_HOME) candidates.push(join(home, '.config', 'Antigravity', 'DevToolsActivePort'));
+  }
+  return [...new Set(candidates.filter(Boolean))];
+}
 
 export function validate(s) {
   if (!s || typeof s.enabled !== 'boolean' ||
-      !Number.isInteger(s.opacity) || s.opacity<0 || s.opacity>80 ||
+      !Number.isInteger(s.opacity) || s.opacity<0 || s.opacity>100 ||
       !Number.isInteger(s.blur) || s.blur<0 || s.blur>32 ||
       !['cover','contain','fill'].includes(s.fit) ||
-      !['center','top','bottom','left','right'].includes(s.position) ||
+      !positions.includes(s.position) ||
       typeof s.image!=='string' || s.image.length>maxLength) throw Error('设置格式不正确');
   if (s.image) {
     const prefix='data:image/webp;base64,';
     if(!s.image.startsWith(prefix) || /[^A-Za-z0-9+/=]/.test(s.image.slice(prefix.length))) throw Error('图片类型不正确');
     const buf=Buffer.from(s.image.slice(prefix.length),'base64');
-    if(buf.toString('ascii',0,4)!=='RIFF'||buf.toString('ascii',8,12)!=='WEBP'||
+    if(buf.length<12 || buf.toString('ascii',0,4)!=='RIFF'||buf.toString('ascii',8,12)!=='WEBP'||
        buf.readUInt32LE(4)+8!==buf.length) throw Error('无效图片');
   }
   return Object.fromEntries(Object.keys(defaults).map(k=>[k,s[k]]));
@@ -33,7 +55,8 @@ export function validate(s) {
 async function load() {
   try {
     if ((await stat(settings)).size>maxLength+1024) throw Error();
-    return validate(JSON.parse(await readFile(settings,'utf8')));
+    const raw = JSON.parse(await readFile(settings,'utf8'));
+    return validate({...defaults, ...raw});
   } catch {
     return {...defaults};
   }
@@ -46,27 +69,66 @@ async function save(s) {
   await rename(tmp,settings);
 }
 
-export function eligible(t,port) {
+function isLoopbackWs(ws, port) {
+  return !!(ws && ws.protocol==='ws:' && loopbackHosts.has(ws.hostname) &&
+    ws.port===String(port) && !ws.username && !ws.password && !ws.search && !ws.hash);
+}
+
+export function eligible(t, port, wsOrigin) {
   const page=URL.parse(t.url), ws=URL.parse(t.webSocketDebuggerUrl);
-  return !!(t.type==='page' && page?.protocol==='http:' &&
-    ['127.0.0.1','localhost','[::1]'].includes(page.hostname) && page.port &&
-    !page.username && !page.password &&
-    (/Antigravity(?:\s*[\[(].*?[\])])?$/i.test(t.title) || /^\/(c|customizations|automations)\//.test(page.pathname+'/')) &&
-    ws?.origin==='ws://127.0.0.1:'+port && !ws.username && !ws.password &&
-    /^[a-z0-9-]+$/i.test(t.id) && ws.pathname==='/devtools/page/'+t.id && !ws.search && !ws.hash);
+  if (!t || t.type!=='page' || !page || !ws) return false;
+  if (!['http:','https:'].includes(page.protocol) || !loopbackHosts.has(page.hostname) || !page.port) return false;
+  if (page.username || page.password) return false;
+  if (wsOrigin ? ws.origin!==wsOrigin : !isLoopbackWs(ws, port)) return false;
+  if (ws.username || ws.password || ws.search || ws.hash) return false;
+  if (!/^[a-z0-9-]+$/i.test(t.id) || ws.pathname!=='/devtools/page/'+t.id) return false;
+  const titleMatch = /Antigravity/i.test(t.title || '');
+  const pathMatch = /^\/($|(c|chat|home|settings|plugins|marketplace|customizations|automations|swarm|inbox|workspace)(\/|$))/i.test(page.pathname || '/');
+  return titleMatch || pathMatch;
+}
+
+async function readPortCandidates() {
+  const entries = [];
+  if (/^\d{1,5}$/.test(process.env.ANTIGRAVITY_DEBUG_PORT || '')) {
+    entries.push({port: process.env.ANTIGRAVITY_DEBUG_PORT, browser: null, mtime: Number.MAX_SAFE_INTEGER});
+  }
+  const files = portFiles();
+  const stats = await Promise.all(files.map(async f => {
+    try { return {file: f, mtime: (await stat(f)).mtimeMs}; } catch { return null; }
+  }));
+  const existing = stats.filter(Boolean).sort((a, b) => b.mtime - a.mtime);
+  for (const {file, mtime} of existing) {
+    try {
+      const [port, browser] = (await readFile(file, 'utf8')).trim().split(/\r?\n/);
+      if (/^\d{1,5}$/.test(port) && /^\/devtools\/browser\/[\da-f-]+$/i.test(browser || '')) {
+        entries.push({port, browser, mtime});
+      }
+    } catch { /* ignore unreadable candidate */ }
+  }
+  return entries;
 }
 
 export async function discover() {
-  const [port, browser] = (await readFile(portFile,'utf8')).trim().split(/\r?\n/);
-  if (!/^\d{1,5}$/.test(port) || !/^\/devtools\/browser\/[\da-f-]+$/i.test(browser)) throw Error('等待 AGY 调试端口');
-  const get=async path=>{
-    const r=await fetch('http://127.0.0.1:'+port+'/json/'+path,{signal:AbortSignal.timeout(2500),redirect:'error'});
-    if(!r.ok) throw Error();
-    return r.json();
-  };
-  const [v,targets]=await Promise.all([get('version'),get('list')]);
-  if(v.webSocketDebuggerUrl!=='ws://127.0.0.1:'+port+browser) throw Error('端口已更换');
-  return targets.filter(t=>eligible(t,port));
+  const candidates = await readPortCandidates();
+  if (!candidates.length) throw Error('等待 AGY 调试端口');
+  let lastError = Error('等待 AGY 调试端口');
+  for (const {port, browser} of candidates) {
+    const get = async path => {
+      const r = await fetch('http://127.0.0.1:'+port+'/json/'+path, {signal:AbortSignal.timeout(2500), redirect:'error'});
+      if (!r.ok) throw Error();
+      return r.json();
+    };
+    try {
+      const [v, targets] = await Promise.all([get('version'), get('list')]);
+      const vWs = URL.parse(v?.webSocketDebuggerUrl);
+      if (!isLoopbackWs(vWs, port)) { lastError = Error('端口已更换'); continue; }
+      if (browser && vWs.pathname !== browser) { lastError = Error('端口已更换'); continue; }
+      return targets.filter(t => eligible(t, port, vWs.origin));
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  throw lastError;
 }
 
 export async function connect(t) {
@@ -111,7 +173,7 @@ export async function connect(t) {
     const frame=tree.frameTree.frame;
     if(new URL(frame.url).origin!==JSON.parse(origin)) throw Error('页面已变更');
     ({executionContextId:contextId}=await call('Page.createIsolatedWorld',{frameId:frame.id,worldName:world}));
-    if(!await run('!!document.querySelector("#root .agy-shell, #root .agy-sheet")')) throw Error('未找到主面板');
+    if(!await run('!!document.querySelector("#root .agy-shell, #root .agy-sheet, #root .agy-inset-shell, #root [data-testid=\\"app-shell\\"]")')) throw Error('未找到主面板');
     return {run,close,rev:-1};
   } catch(e){close();throw e}
 }
@@ -154,7 +216,7 @@ export async function service(){
     try{
       const targets=await discover();
       for(const k of clients.keys()) if(!targets.some(t=>t.webSocketDebuggerUrl===k))drop(k);
-      for(const t of targets) if(!stopped) await sync(t);
+      await Promise.allSettled(targets.map(t=>stopped ? Promise.resolve() : sync(t)));
     } catch { /* AGY may still be starting. Retry on the next poll. */ }
     if(!stopped) timer=setTimeout(poll, clients.size?1200:3000);
   }
