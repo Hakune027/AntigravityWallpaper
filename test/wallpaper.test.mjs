@@ -282,8 +282,8 @@ test('applyUpdate extracts a GitHub release archive and replaces plugin files at
     writeFileSync(join(targetDir, 'plugin.json'), JSON.stringify({name: 'antigravity-wallpaper', version: '1.4.0'}));
     writeFileSync(join(targetDir, 'sidecars', 'wallpaper', 'main.mjs'), '// old');
 
-    // New release payload
-    writeFileSync(join(srcRoot, 'plugin.json'), JSON.stringify({name: 'antigravity-wallpaper', version: '1.5.0'}));
+    // New release payload (even if plugin.json inside zip wasn't bumped, release.latestVersion syncs it)
+    writeFileSync(join(srcRoot, 'plugin.json'), JSON.stringify({name: 'antigravity-wallpaper', version: '1.4.0'}));
     writeFileSync(join(srcRoot, 'logo.svg'), '<svg/>');
     writeFileSync(join(srcRoot, 'sidecars', 'wallpaper', 'sidecar.json'), '{}');
     writeFileSync(join(srcRoot, 'sidecars', 'wallpaper', 'main.mjs'), '// new v1.5.0');

@@ -285,7 +285,13 @@ export async function applyUpdate(release, {
     for (const rel of files) {
       const dst = join(stageDir, rel);
       mkdirSync(dirname(dst), {recursive: true});
-      copyFileSync(join(srcDir, rel), dst);
+      if (rel.replace(/\\/g, '/') === 'plugin.json' && release.latestVersion && parseVersion(release.latestVersion) &&
+          compareVersion(release.latestVersion, manifest.version || '0.0.0') > 0) {
+        manifest.version = release.latestVersion;
+        writeFileSync(dst, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+      } else {
+        copyFileSync(join(srcDir, rel), dst);
+      }
     }
     if (validate) validateWithAgy(stageDir);
 

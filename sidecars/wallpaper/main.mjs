@@ -1,4 +1,4 @@
-import {readFile, writeFile, mkdir, rename, stat} from 'node:fs/promises';
+import {readFile, writeFile, mkdir, rename, stat, unlink} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -8,6 +8,7 @@ import {applyUpdate,checkForUpdate,getCurrentVersion} from './updater.mjs';
 export const id = 'antigravity-wallpaper';
 const data = join(homedir(), '.gemini', 'antigravity', 'plugin_data', id);
 const settings = join(data, 'settings.json');
+const updatedMarker = join(data, 'just-updated.json');
 const maxLength = 12 * 1024 * 1024;
 const world = 'agw-wallpaper-v1';
 const key = 'globalThis.__antigravityWallpaper';
@@ -76,6 +77,24 @@ async function save(s) {
   const tmp=settings+'.'+process.pid+'.tmp';
   await writeFile(tmp, JSON.stringify(s),{mode:0o600});
   await rename(tmp,settings);
+}
+
+async function consumeUpdatedMarker(currentVersion) {
+  try {
+    const raw = JSON.parse(await readFile(updatedMarker, 'utf8'));
+    await unlink(updatedMarker).catch(() => {});
+    if (raw && raw.updatedTo === currentVersion && Date.now() - Number(raw.at || 0) < 120000) {
+      return raw;
+    }
+  } catch { /* no marker */ }
+  return null;
+}
+
+async function writeUpdatedMarker(updatedFrom, updatedTo) {
+  await mkdir(data, {recursive: true});
+  const tmp = updatedMarker + '.' + process.pid + '.tmp';
+  await writeFile(tmp, JSON.stringify({updatedFrom, updatedTo, at: Date.now()}), {mode: 0o600});
+  await rename(tmp, updatedMarker);
 }
 
 function isLoopbackWs(ws, port) {
@@ -189,12 +208,29 @@ export async function connect(t) {
 
 export async function service(){
   const currentVersion=getCurrentVersion();
-  let state=await load(), revision=0, stopped=false, timer;
-  let updateState={status:'idle', currentVersion, latestVersion:currentVersion, url:'', message:''};
+  const justUpdated=await consumeUpdatedMarker(currentVersion);
+  let state=await load(), revision=0, stopped=false, timer, clearNoticeTimer;
+  let updateState=justUpdated
+    ? {
+        status:'updated',
+        currentVersion,
+        latestVersion:currentVersion,
+        url:'',
+        message:'已更新至 v'+currentVersion,
+        noticeId:String(justUpdated.at),
+        updatedFrom:String(justUpdated.updatedFrom||'')
+      }
+    : {status:'idle', currentVersion, latestVersion:currentVersion, url:'', message:'', noticeId:'', updatedFrom:''};
   let updateRev=0, updateBusy=false, latestRelease=null, failedAutoVersion='';
   const clients=new Map();
   const drop=k=>{clients.get(k)?.close();clients.delete(k)};
   const setUpdate=next=>{updateState={...updateState,...next,currentVersion};updateRev++};
+
+  if(justUpdated){
+    clearNoticeTimer=setTimeout(()=>{
+      if(updateState.noticeId) setUpdate({status:'latest', noticeId:'', updatedFrom:'', message:'已是最新版本'});
+    }, 10000);
+  }
 
   async function pushUpdateToClients(){
     await Promise.allSettled([...clients.values()].map(async c=>{
@@ -218,9 +254,11 @@ export async function service(){
       }
       latestRelease=target;
       setUpdate({status:'updating', latestVersion:target.latestVersion, url:target.url, message:'正在更新到 v'+target.latestVersion+'…'});
-      await applyUpdate(target, {currentVersion});
-      setUpdate({status:'ready', latestVersion:target.latestVersion, url:target.url, message:'已更新到 v'+target.latestVersion+'，重启插件后生效'});
+      const applied=await applyUpdate(target, {currentVersion});
+      await writeUpdatedMarker(currentVersion, applied.version || target.latestVersion);
+      setUpdate({status:'restarting', latestVersion:applied.version || target.latestVersion, url:target.url, message:'正在热重载新版本…'});
       await pushUpdateToClients();
+      setTimeout(()=>{if(!stopped)stop()}, 150);
     }catch(e){
       if(isAuto && release?.latestVersion) failedAutoVersion=release.latestVersion;
       setUpdate({status:'error', message:e?.message||'更新失败'});
@@ -270,12 +308,6 @@ export async function service(){
       if(!m) throw Error();
       if(m.action==='check-update') void runCheck({autoApply:false, silent:false});
       else if(m.action==='apply-update') void runApply(latestRelease, false);
-      else if(m.action==='restart-plugin'){
-        setUpdate({status:'restarting', message:'正在重启插件…'});
-        await pushUpdateToClients();
-        setTimeout(()=>{if(!stopped)stop()}, 150);
-        return;
-      }
       if(m.pending) {
         let next;
         try {
@@ -308,12 +340,12 @@ export async function service(){
     if(!stopped) timer=setTimeout(poll, clients.size?1200:3000);
   }
   async function stop(){
-    stopped=true;clearTimeout(timer);
+    stopped=true;clearTimeout(timer);clearTimeout(clearNoticeTimer);
     await Promise.allSettled([...clients.values()].map(c=>c.run(key+'?.remove()').finally(c.close)));
     process.exit(0);
   }
   process.once('SIGTERM',stop);process.once('SIGINT',stop);
-  if(state.autoUpdate) void runCheck({autoApply:true, silent:true});
+  if(state.autoUpdate && !justUpdated) void runCheck({autoApply:true, silent:true});
   await poll();
 }
 

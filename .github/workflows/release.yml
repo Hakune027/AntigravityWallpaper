@@ -47,10 +47,12 @@ jobs:
       - name: Build release archive
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
+          TAG_VER="${TAG#v}"
           STAGE="dist/AntigravityWallpaper"
           mkdir -p "${STAGE}/sidecars/wallpaper"
           cp plugin.json logo.svg setup.mjs install.cmd install.sh README.md "${STAGE}/"
           cp sidecars/wallpaper/*.mjs sidecars/wallpaper/*.json "${STAGE}/sidecars/wallpaper/"
+          node -e "const fs=require('fs'),p='${STAGE}/plugin.json',m=JSON.parse(fs.readFileSync(p,'utf8'));m.version='${TAG_VER}';fs.writeFileSync(p,JSON.stringify(m,null,2)+'\n');"
           (cd dist && zip -r "../antigravity-wallpaper-${TAG}.zip" AntigravityWallpaper)
 
       - name: Publish GitHub Release

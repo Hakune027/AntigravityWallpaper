@@ -603,8 +603,8 @@ export function mount(initial, initialUpdate) {
 
   const norm=s=>({composerOpacity:48,composerBlur:16,autoUpdate:true,...s});
   let saved=norm(initial),draft={...saved},pending=null,working=false,gen=0;
-  let updateInfo={status:'idle',currentVersion:'',latestVersion:'',url:'',message:'',...(initialUpdate||{})};
-  let pendingAction=null, dismissedToastVersion='';
+  let updateInfo={status:'idle',currentVersion:'',latestVersion:'',url:'',message:'',noticeId:'',updatedFrom:'',...(initialUpdate||{})};
+  let pendingAction=null, shownNoticeId='', toastTimer=0;
   let last=Date.now(),src='',raf=0;
   const anchor=root('button'),popup=root('settings');
   D.body.append(popup);
@@ -652,19 +652,17 @@ export function mount(initial, initialUpdate) {
   .mini-toggle{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:400;color:var(--dim)}
   footer{margin-top:18px;padding-top:14px;border-top:1px solid var(--line);display:flex;gap:9px;align-items:center}
   .status{flex:1;color:var(--dim);font-size:12px;overflow-wrap:anywhere}.primary{background:var(--accent);color:var(--on);padding:7px 19px;font-weight:600}
-  .toast{--ink:#20222a;--dim:#656874;--line:rgba(15,23,42,.12);--tint:rgba(15,23,42,.06);--accent:#345bb8;--on:#fff;
-    position:fixed;right:20px;bottom:20px;z-index:2147483647;width:min(316px,calc(100vw - 32px));
-    padding:14px 16px;border-radius:14px;border:1px solid var(--line);color:var(--ink);
+  .toast{--ink:#20222a;--dim:#656874;--line:rgba(15,23,42,.12);
+    position:fixed;right:20px;bottom:20px;z-index:2147483647;width:min(300px,calc(100vw - 32px));
+    padding:12px 15px;border-radius:14px;border:1px solid var(--line);color:var(--ink);
     background:rgba(255,255,255,.88);backdrop-filter:blur(22px) saturate(160%);
     box-shadow:0 12px 36px rgba(15,23,42,.16);font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei UI",sans-serif;
-    -webkit-app-region:no-drag;display:flex;flex-direction:column;gap:10px}
-  .toast.dark{--ink:#ebedf5;--dim:#acb0be;--line:rgba(255,255,255,.12);--tint:rgba(255,255,255,.09);--accent:#afc6ff;--on:#102649;
+    -webkit-app-region:no-drag;display:flex;flex-direction:column;gap:3px;cursor:pointer}
+  .toast.dark{--ink:#ebedf5;--dim:#acb0be;--line:rgba(255,255,255,.12);
     background:rgba(32,34,41,.84);box-shadow:0 14px 40px rgba(0,0,0,.45)}
   .toast[hidden]{display:none}
   .toast-title{font-weight:600;font-size:13px}
   .toast-desc{font-size:12px;color:var(--dim)}
-  .toast-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:2px}
-  .toast-actions button{padding:5px 12px;font-size:12px;border-radius:8px}
   `;
   const head=el('div',panel,'row'),heading=el('div',head,'heading');
   svg(heading,landscape,19);el('span',heading,'','背景图');
@@ -717,12 +715,10 @@ export function mount(initial, initialUpdate) {
   const cancel=el('button',foot,'','取消'),save=el('button',foot,'primary','保存');
   const toast=el('div',ui,'toast');
   toast.hidden=true;
+  toast.title='点击关闭';
   toast.setAttribute('role','status');
   const toastTitle=el('div',toast,'toast-title');
-  const toastDesc=el('div',toast,'toast-desc','点击「立即重启」以启用新版本，或稍后重启生效');
-  const toastActions=el('div',toast,'toast-actions');
-  const toastLater=el('button',toastActions,'','稍后');
-  const toastRestart=el('button',toastActions,'primary','立即重启');
+  const toastDesc=el('div',toast,'toast-desc');
   const hint=()=>!draft.enabled?'背景已关闭':draft.image?'仅保存在本机':'请选择本地图片';
   function findToolbar(){
     return D.querySelector('.absolute.left-0.top-0.z-50 > .flex.items-center.pl-2')
@@ -784,29 +780,28 @@ export function mount(initial, initialUpdate) {
   function renderUpdate(){
     const ver=updateInfo.currentVersion?`v${updateInfo.currentVersion}`:'';
     versionLabel.textContent=ver?`更新 · ${ver}`:'更新';
-    const hasBadge=updateInfo.status==='available'||updateInfo.status==='ready';
-    openButton.setAttribute('data-has-update',String(hasBadge));
-    openButton.title=updateInfo.status==='ready'&&updateInfo.latestVersion
-      ?`背景图设置 · 已更新至 v${updateInfo.latestVersion}，待重启生效`
-      :updateInfo.status==='available'&&updateInfo.latestVersion
+    openButton.setAttribute('data-has-update',String(updateInfo.status==='available'));
+    openButton.title=updateInfo.status==='available'&&updateInfo.latestVersion
       ?`背景图设置 · 有新版本 v${updateInfo.latestVersion}`:'背景图设置';
     const busyUp=updateInfo.status==='checking'||updateInfo.status==='updating'||updateInfo.status==='restarting';
     updateMsg.textContent=updateInfo.message||'通过 GitHub Release 自动更新';
     updateBtn.disabled=!!pending||busyUp;
-    updateBtn.classList.toggle('accent',updateInfo.status==='available'||updateInfo.status==='ready');
+    updateBtn.classList.toggle('accent',updateInfo.status==='available');
     if(updateInfo.status==='checking')updateBtn.textContent='检查中…';
     else if(updateInfo.status==='updating')updateBtn.textContent='更新中…';
-    else if(updateInfo.status==='restarting')updateBtn.textContent='正在重启…';
-    else if(updateInfo.status==='ready')updateBtn.textContent='立即重启';
+    else if(updateInfo.status==='restarting')updateBtn.textContent='热重载中…';
     else if(updateInfo.status==='available')updateBtn.textContent=`更新到 v${updateInfo.latestVersion}`;
     else updateBtn.textContent='检查更新';
-    const showToast=updateInfo.status==='ready'&&updateInfo.latestVersion&&dismissedToastVersion!==updateInfo.latestVersion;
-    toast.hidden=!showToast;
-    if(showToast){
+    if(updateInfo.status==='updated'&&updateInfo.noticeId&&shownNoticeId!==updateInfo.noticeId){
+      shownNoticeId=updateInfo.noticeId;
       toast.classList.toggle('dark',isDarkTheme(host));
-      toastTitle.textContent=`AntigravityWallpaper 已更新至 v${updateInfo.latestVersion}`;
-      toastRestart.disabled=false;
-      toastLater.disabled=false;
+      toastTitle.textContent=`AntigravityWallpaper 已更新至 v${updateInfo.currentVersion||updateInfo.latestVersion}`;
+      toastDesc.textContent=updateInfo.updatedFrom
+        ?`v${updateInfo.updatedFrom} → v${updateInfo.currentVersion||updateInfo.latestVersion} · 已自动热重载生效`
+        :'新版本已自动热重载生效';
+      toast.hidden=false;
+      clearTimeout(toastTimer);
+      toastTimer=setTimeout(()=>{toast.hidden=true},5000);
     }
   }
   function paint(){
@@ -887,22 +882,8 @@ export function mount(initial, initialUpdate) {
   reset.onclick=()=>{gen++;working=false;busy();draft.image='';paint()};
   toggle.onclick=()=>{draft.enabled=!draft.enabled;paint()};
   autoToggle.onclick=()=>{draft.autoUpdate=!draft.autoUpdate;paint()};
-  function triggerRestart(){
-    pendingAction='restart-plugin';
-    updateInfo={...updateInfo,status:'restarting',message:'正在重启插件…'};
-    toast.hidden=true;
-    renderUpdate();
-  }
-  toastLater.onclick=()=>{
-    dismissedToastVersion=updateInfo.latestVersion||'';
-    toast.hidden=true;
-  };
-  toastRestart.onclick=triggerRestart;
+  toast.onclick=()=>{clearTimeout(toastTimer);toast.hidden=true};
   updateBtn.onclick=()=>{
-    if(updateInfo.status==='ready'){
-      triggerRestart();
-      return;
-    }
     if(updateInfo.status==='available'){
       pendingAction='apply-update';
       updateInfo={...updateInfo,status:'updating',message:`正在更新到 v${updateInfo.latestVersion}…`};
@@ -944,7 +925,7 @@ export function mount(initial, initialUpdate) {
     if(Date.now()-last>25000)remove();
   },5000);
   function remove(){
-    clearInterval(watchdog);cancelAnimationFrame(raf);
+    clearInterval(watchdog);clearTimeout(toastTimer);cancelAnimationFrame(raf);
     mo.disconnect();ro?.disconnect();
     ac.abort();gen++;
     for(const n of marks)clear(n);
