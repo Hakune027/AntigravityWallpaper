@@ -206,6 +206,11 @@ test('mount serializes cleanly as a self-contained function', () => {
   assert.ok(src.includes('data-agw-code-clear'));
   assert.ok(src.includes('allCornersRounded'));
   assert.ok(src.includes(':not([class*="rounded-none"])'));
+  assert.ok(src.includes('--agw-composer-opacity-light'));
+  assert.ok(src.includes('--agw-sidebar-width'));
+  assert.ok(src.includes('isWindowTitle'));
+  assert.ok(src.includes('data-agw-wallpaper-popup'));
+  assert.ok(src.includes('data-agw-popup-clear'));
 });
 
 test('checkNodeVersion enforces >= 22.13', () => {

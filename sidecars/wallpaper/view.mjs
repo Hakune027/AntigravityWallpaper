@@ -16,9 +16,9 @@ export function mount(initial, initialUpdate) {
     n.dataset.agwRoot=tag;
     return n;
   }
-  function svg(parent,path,size=17){
+  function svg(parent,path,size=17,strokeWidth=1.7){
     const icon=D.createElementNS('http://www.w3.org/2000/svg','svg');
-    for(const [k,v] of Object.entries({viewBox:'0 0 24 24',width:size,height:size,fill:'none',stroke:'currentColor','stroke-width':1.7,'stroke-linejoin':'round','stroke-linecap':'round','aria-hidden':'true'})) icon.setAttribute(k,v);
+    for(const [k,v] of Object.entries({viewBox:'0 0 24 24',width:size,height:size,fill:'none',stroke:'currentColor','stroke-width':strokeWidth,'stroke-linejoin':'round','stroke-linecap':'round','aria-hidden':'true'})) icon.setAttribute(k,v);
     const line=D.createElementNS(icon.namespaceURI,'path');
     line.setAttribute('d',path);icon.append(line);parent.append(icon);
   }
@@ -33,6 +33,15 @@ export function mount(initial, initialUpdate) {
     if(legacy)return parseFloat(legacy[1])>0.01;
     return /^(?:rgb|hsl|oklch|oklab|lab|lch|color)\(/i.test(color);
   }
+  function colorLum(color){
+    const rgb=color.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i);
+    if(rgb)return 0.2126*Number(rgb[1])+0.7152*Number(rgb[2])+0.0722*Number(rgb[3]);
+    const srgb=color.match(/^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/i);
+    if(srgb)return (0.2126*Number(srgb[1])+0.7152*Number(srgb[2])+0.0722*Number(srgb[3]))*255;
+    const ok=color.match(/^oklch\(\s*([\d.]+)(%?)/i);
+    if(ok)return (ok[2]?parseFloat(ok[1])/100:parseFloat(ok[1]))*255;
+    return -1;
+  }
   function isDarkTheme(node){
     if(D.querySelector('html.dark,body.dark,html[data-theme="dark"],body[data-theme="dark"],#root > .dark,.dark .agy-shell'))return true;
     if(D.querySelector('html.light,body.light,html[data-theme="light"],body[data-theme="light"],#root > .light,.light .agy-shell'))return false;
@@ -40,16 +49,8 @@ export function mount(initial, initialUpdate) {
       if(!target||!target.isConnected)continue;
       const bg=getComputedStyle(target).backgroundColor||'';
       if(!isOpaqueColor(bg))continue;
-      const rgb=bg.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i);
-      if(rgb){
-        const lum=0.2126*Number(rgb[1])+0.7152*Number(rgb[2])+0.0722*Number(rgb[3]);
-        return lum<128;
-      }
-      const srgb=bg.match(/^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/i);
-      if(srgb){
-        const lum=0.2126*Number(srgb[1])+0.7152*Number(srgb[2])+0.0722*Number(srgb[3]);
-        return lum<0.5;
-      }
+      const lum=colorLum(bg);
+      if(lum>=0)return lum<128;
     }
     return !!W.matchMedia?.('(prefers-color-scheme: dark)').matches;
   }
@@ -69,8 +70,10 @@ export function mount(initial, initialUpdate) {
       backdrop-filter:blur(14px) saturate(125%)!important
     }
     [data-agw-wallpaper-card]{
-      background-color:color-mix(in srgb,var(--card,var(--background,Canvas)) 62%,transparent)!important;
-      backdrop-filter:blur(18px) saturate(135%)!important
+      background-color:color-mix(in srgb,var(--card,var(--background,Canvas)) 56%,transparent)!important;
+      backdrop-filter:blur(16px) saturate(130%)!important;
+      border-color:transparent!important;
+      box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--foreground,CanvasText) 9%,transparent)!important
     }
     [data-agw-wallpaper-rel]{position:relative!important}
     /* Direct backdrop-filter avoids Chromium losing ::before blur during pop-in animations.
@@ -91,30 +94,38 @@ export function mount(initial, initialUpdate) {
       [data-slot="context-menu-sub-content"],
       [data-slot="popover-content"],
       [data-slot="select-content"],
-      [data-slot="tooltip-content"]
+      [data-slot="tooltip-content"],
+      [data-agw-wallpaper-popup]
     ){
-      background-color:color-mix(in srgb,var(--popover,var(--card,var(--background,Canvas))) 74%,transparent)!important;
+      background-color:color-mix(in srgb,var(--popover,var(--card,var(--background,Canvas))) 66%,transparent)!important;
       backdrop-filter:blur(22px) saturate(140%)!important;
-      &:has([role="menu"],[role="listbox"],[role="dialog"],[role="tooltip"],[data-radix-menu-content],[data-radix-popover-content],[data-radix-hover-card-content],[data-radix-popper-content-wrapper]){
+      &:is([data-agw-popup-host],:has([role="menu"],[role="listbox"],[role="dialog"],[role="tooltip"],[data-radix-menu-content],[data-radix-popover-content],[data-radix-hover-card-content],[data-radix-popper-content-wrapper],[data-agw-wallpaper-popup])){
         background-color:transparent!important;
         backdrop-filter:none!important;
         animation:none!important;
         &::before{
           content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;
-          background-color:color-mix(in srgb,var(--popover,var(--card,var(--background,Canvas))) 74%,transparent);
+          background-color:color-mix(in srgb,var(--popover,var(--card,var(--background,Canvas))) 66%,transparent);
           backdrop-filter:blur(22px) saturate(140%)
         }
       }
+    }
+    :root[data-agw-wallpaper-active] [data-agw-popup-clear]:not([data-agw-wallpaper-popup]){
+      background-color:transparent!important;
+      backdrop-filter:none!important;
+      box-shadow:none!important
     }
     :root[data-agw-wallpaper-active] :is([role="dialog"],[role="alertdialog"],[data-slot="dialog-content"]){
       background-color:color-mix(in srgb,var(--popover,var(--card,var(--background,Canvas))) 74%,transparent)!important;
       backdrop-filter:blur(22px) saturate(138%)!important
     }
-    :root[data-agw-wallpaper-active] :is([role="dialog"],[role="alertdialog"]) :is(
+    :root[data-agw-wallpaper-active] :is([role="dialog"],[role="alertdialog"],[data-slot="dialog-content"]) :is(
       [class*="bg-background"],
       [class*="bg-sidebar"],
       [class*="bg-shell-canvas"],
-      [class*="bg-surface"]
+      [class*="bg-surface"],
+      [class*="bg-popover"],
+      [class*="bg-white"]
     ):not(button):not([role="button"]):not([role="switch"]):not([role="tab"]):not(input):not(textarea):not(select){
       background-color:transparent!important
     }
@@ -130,20 +141,39 @@ export function mount(initial, initialUpdate) {
         background-color:transparent!important
       }
       & > .agw-wallpaper-layer::after{
-        content:"";position:absolute;inset:0 0 auto;height:var(--agw-title-height,46px);
-        background:color-mix(in srgb,var(--shell-canvas,var(--background,Canvas)) 34%,transparent);
+        content:"";position:absolute;inset:0 0 auto var(--agw-sidebar-width,0px);height:var(--agw-title-height,46px);
+        background:color-mix(in srgb,var(--shell-canvas,var(--background,Canvas)) 30%,transparent);
         backdrop-filter:blur(14px) saturate(125%);
-        box-shadow:inset 0 -1px color-mix(in srgb,var(--foreground,CanvasText) 8%,transparent)
+        box-shadow:inset 0 -1px color-mix(in srgb,var(--foreground,CanvasText) 7%,transparent)
       }
       & > .absolute.z-50 [class*="shell-canvas"],
-      & .agy-user-bubble-frame,
-      & .surface-composer .surface-composer-card{
+      & [class*="container/titlebar"],
+      & [class*="container/titlebar"] > div:not(button):not([role="button"]),
+      & .agy-user-bubble-frame{
         background-color:transparent!important
+      }
+      & .agy-sheet{
+        border-color:transparent!important;
+        box-shadow:none!important;
+        border-top-left-radius:0!important
+      }
+      & .surface-composer .surface-composer-card,
+      & .surface-composer.surface-composer-card,
+      & .surface-composer > div:not(button):not([role="button"]):not([role="alert"]):not([role="status"]),
+      & .surface-composer :is(div,form):has([contenteditable="true"],textarea){
+        background-color:transparent!important;
+        border-color:transparent!important;
+        box-shadow:none!important;
+        outline:none!important
       }
       & :is(.animate-overview-panel,[data-testid="overview-panel-host-sibling"],
           .agy-user-bubble,.agy-sidebar-row[data-selected="true"],.agy-card,[data-slot="card"]){
         background-color:color-mix(in srgb,var(--card,var(--background,Canvas)) 48%,transparent)!important;
         backdrop-filter:blur(16px) saturate(128%)!important
+      }
+      & :is(.agy-card,[data-slot="card"]){
+        border-color:transparent!important;
+        box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--foreground,CanvasText) 9%,transparent)!important
       }
       & .animate-overview-panel{
         background-color:color-mix(in srgb,var(--card,var(--background,Canvas)) 57%,transparent)!important
@@ -151,8 +181,12 @@ export function mount(initial, initialUpdate) {
       & .surface-composer{
         background-color:color-mix(in srgb,var(--card,var(--background,Canvas)) var(--agw-composer-opacity,48%),transparent)!important;
         backdrop-filter:var(--agw-composer-filter,blur(16px) saturate(128%))!important;
-        box-shadow:0 0 0 1px color-mix(in srgb,var(--foreground,CanvasText) 6%,transparent),
-          0 5px 20px rgba(0,0,0,.17)!important
+        border-color:transparent!important;
+        outline:none!important;
+        box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--foreground,CanvasText) 9%,transparent)!important
+      }
+      & .surface-composer:focus-within{
+        box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--foreground,CanvasText) 18%,transparent)!important
       }
       & .agy-sidebar-raised[data-testid="new-conversation-button"]{
         background:transparent!important;
@@ -198,11 +232,14 @@ export function mount(initial, initialUpdate) {
       }
       & pre:not(:has(> div[class*="rounded-"]:not([class*="rounded-none"]):has(code,pre))):not(:has(> div > div[class*="rounded-"]:not([class*="rounded-none"]):has(code,pre))){
         background-color:color-mix(in srgb,var(--card,var(--background,Canvas)) 54%,transparent)!important;
-        backdrop-filter:blur(14px) saturate(125%)!important
+        backdrop-filter:blur(14px) saturate(125%)!important;
+        border-color:transparent!important;
+        box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--foreground,CanvasText) 9%,transparent)!important
       }
       & pre:has(> div[class*="rounded-"]:not([class*="rounded-none"]):has(code,pre)),
       & pre:has(> div > div[class*="rounded-"]:not([class*="rounded-none"]):has(code,pre)){
         background-color:transparent!important;
+        background-image:none!important;
         backdrop-filter:none!important;
         box-shadow:none!important
       }
@@ -214,15 +251,19 @@ export function mount(initial, initialUpdate) {
       & [data-agw-code-card]{
         background-color:color-mix(in srgb,var(--card,var(--background,Canvas)) 54%,transparent)!important;
         backdrop-filter:blur(16px) saturate(130%)!important;
+        border-color:transparent!important;
+        box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--foreground,CanvasText) 9%,transparent)!important;
         & pre:not([data-agw-code-card]),
         & > div:not([data-agw-code-card]),
         & > header:not([data-agw-code-card]),
         & > div > div:has(pre,code):not([data-agw-code-card]){
           background-color:transparent!important;
+          background-image:none!important;
           backdrop-filter:none!important;
           box-shadow:none!important
         }
-        & .pointer-events-none.absolute.bottom-0{
+        & .pointer-events-none.absolute{
+          background-color:transparent!important;
           background-image:none!important
         }
       }
@@ -247,46 +288,54 @@ export function mount(initial, initialUpdate) {
         [data-slot="context-menu-sub-content"],
         [data-slot="popover-content"],
         [data-slot="select-content"],
-        [data-slot="tooltip-content"]
+        [data-slot="tooltip-content"],
+        [data-agw-wallpaper-popup]
       ){
-        background-color:rgba(255,255,255,.88)!important;
-        backdrop-filter:blur(24px) saturate(160%)!important;
-        box-shadow:0 10px 32px rgba(15,23,42,.12),0 0 0 1px rgba(15,23,42,.08)!important;
-        &:has([role="menu"],[role="listbox"],[role="dialog"],[role="tooltip"],[data-radix-menu-content],[data-radix-popover-content],[data-radix-hover-card-content],[data-radix-popper-content-wrapper]){
+        background-color:rgba(255,255,255,.66)!important;
+        backdrop-filter:blur(24px) saturate(180%)!important;
+        box-shadow:inset 0 0 0 1px rgba(255,255,255,.72),0 10px 30px rgba(15,23,42,.11),0 0 0 1px rgba(15,23,42,.08)!important;
+        &:is([data-agw-popup-host],:has([role="menu"],[role="listbox"],[role="dialog"],[role="tooltip"],[data-radix-menu-content],[data-radix-popover-content],[data-radix-hover-card-content],[data-radix-popper-content-wrapper],[data-agw-wallpaper-popup])){
           background-color:transparent!important;
           backdrop-filter:none!important;
           &::before{
-            background-color:rgba(255,255,255,.88);
-            backdrop-filter:blur(24px) saturate(160%)
+            background-color:rgba(255,255,255,.66);
+            backdrop-filter:blur(24px) saturate(180%)
           }
         }
       }
       & :is([role="dialog"],[role="alertdialog"],[data-slot="dialog-content"]){
-        background-color:rgba(255,255,255,.88)!important;
-        backdrop-filter:blur(24px) saturate(160%)!important;
-        box-shadow:0 12px 36px rgba(15,23,42,.12),0 0 0 1px rgba(15,23,42,.08)!important
+        background-color:rgba(255,255,255,.76)!important;
+        backdrop-filter:blur(24px) saturate(180%)!important;
+        box-shadow:inset 0 0 0 1px rgba(255,255,255,.72),0 14px 38px rgba(15,23,42,.12),0 0 0 1px rgba(15,23,42,.08)!important
       }
       & [data-agw-wallpaper-glass]{
-        background-color:rgba(255,255,255,.72)!important;
-        backdrop-filter:blur(18px) saturate(160%)!important
+        background-color:rgba(255,255,255,.52)!important;
+        backdrop-filter:blur(20px) saturate(180%)!important;
+        box-shadow:inset 0 -1px rgba(15,23,42,.06)!important
       }
       & [data-agw-wallpaper-card]{
-        background-color:rgba(255,255,255,.84)!important;
-        backdrop-filter:blur(22px) saturate(160%)!important;
-        box-shadow:0 0 0 1px rgba(15,23,42,.08),0 8px 28px rgba(15,23,42,.08)!important
+        background-color:rgba(255,255,255,.66)!important;
+        backdrop-filter:blur(22px) saturate(180%)!important;
+        border-color:transparent!important;
+        box-shadow:inset 0 0 0 1px rgba(15,23,42,.09)!important
       }
       & [data-agw-wallpaper-host]{
         & > .agw-wallpaper-layer::before{
           content:"";position:absolute;inset:0;
-          background:rgba(255,255,255,.42);pointer-events:none
+          background:linear-gradient(180deg,rgba(255,255,255,.56),rgba(248,250,253,.50));pointer-events:none
         }
         & > .agw-wallpaper-layer::after{
-          background:rgba(255,255,255,.72);
-          backdrop-filter:blur(18px) saturate(160%);
-          box-shadow:inset 0 -1px rgba(15,23,42,.07)
+          background:rgba(255,255,255,.32);
+          backdrop-filter:blur(20px) saturate(180%);
+          box-shadow:inset 0 -1px rgba(15,23,42,.06)
         }
-        & :is(.animate-overview-panel,[data-testid="overview-panel-host-sibling"],
-            .agy-user-bubble,.agy-card,[data-slot="card"],
+        & :is(.animate-overview-panel,[data-testid="overview-panel-host-sibling"],.agy-user-bubble){
+          background-color:rgba(255,255,255,.64)!important;
+          backdrop-filter:blur(22px) saturate(180%)!important;
+          border-color:transparent!important;
+          box-shadow:inset 0 0 0 1px rgba(15,23,42,.08),0 4px 16px rgba(15,23,42,.05)!important
+        }
+        & :is(.agy-card,[data-slot="card"],
             pre:not(:has(> div[class*="rounded-"]:not([class*="rounded-none"]):has(code,pre))):not(:has(> div > div[class*="rounded-"]:not([class*="rounded-none"]):has(code,pre))),
             .monaco-editor,.monaco-diff-editor,.cm-editor,
             div[class*="rounded-"]:not([class*="rounded-none"]):has(> pre),
@@ -295,9 +344,14 @@ export function mount(initial, initialUpdate) {
             pre > div[class*="rounded-"]:not([class*="rounded-none"]):has(code,pre),
             pre > div > div[class*="rounded-"]:not([class*="rounded-none"]):has(code,pre),
             [data-agw-code-card]){
-          background-color:rgba(255,255,255,.78)!important;
-          backdrop-filter:blur(20px) saturate(155%)!important;
-          box-shadow:0 0 0 1px rgba(15,23,42,.06),0 4px 18px rgba(15,23,42,.05)!important
+          background-color:rgba(255,255,255,.64)!important;
+          backdrop-filter:blur(22px) saturate(180%)!important;
+          border-color:transparent!important;
+          box-shadow:inset 0 0 0 1px rgba(15,23,42,.09)!important
+        }
+        & :not(pre) > code:not([data-code]){
+          background-color:rgba(255,255,255,.58)!important;
+          box-shadow:inset 0 0 0 1px rgba(15,23,42,.08)!important
         }
         & div[class*="rounded-"]:not([class*="rounded-none"]):has(> pre),
         & div[class*="rounded-"]:not([class*="rounded-none"]):has(> div > pre),
@@ -315,31 +369,37 @@ export function mount(initial, initialUpdate) {
           }
         }
         & .surface-composer{
-          background-color:color-mix(in srgb,#fff var(--agw-composer-opacity,48%),transparent)!important;
-          backdrop-filter:var(--agw-composer-filter-light,blur(16px) saturate(160%))!important;
-          box-shadow:0 0 0 1px rgba(15,23,42,.08),0 8px 28px rgba(15,23,42,.08)!important
+          background-color:color-mix(in srgb,#fff var(--agw-composer-opacity-light,63%),transparent)!important;
+          backdrop-filter:var(--agw-composer-filter-light,blur(20px) saturate(180%))!important;
+          border-color:transparent!important;
+          outline:none!important;
+          box-shadow:inset 0 0 0 1px rgba(15,23,42,.10)!important
+        }
+        & .surface-composer:focus-within{
+          box-shadow:inset 0 0 0 1px rgba(15,23,42,.18)!important
         }
         & .bg-sidebar.h-full{
-          background-color:rgba(255,255,255,.52)!important;
-          backdrop-filter:blur(16px) saturate(145%)!important;
-          box-shadow:inset -1px 0 rgba(15,23,42,.06)
+          background-color:rgba(255,255,255,.38)!important;
+          backdrop-filter:blur(22px) saturate(180%)!important;
+          box-shadow:inset -1px 0 rgba(15,23,42,.07)!important
         }
         & .agy-sidebar-raised[data-testid="new-conversation-button"]:hover,
         & .agy-sidebar-row:not([data-selected="true"]):hover{
-          background-color:rgba(255,255,255,.55)!important
+          background-color:rgba(255,255,255,.44)!important
         }
         & .agy-sidebar-row[data-selected="true"]{
-          background-color:rgba(255,255,255,.84)!important;
-          box-shadow:0 0 0 1px rgba(15,23,42,.06),0 1px 4px rgba(15,23,42,.08)!important
+          background-color:rgba(255,255,255,.78)!important;
+          box-shadow:inset 0 0 0 1px rgba(255,255,255,.70),0 0 0 1px rgba(15,23,42,.06),0 1px 3px rgba(15,23,42,.06)!important
         }
       }
     }
     :root[data-agw-wallpaper-active] [data-agw-wallpaper-host] [data-agw-code-clear][data-agw-code-clear][data-agw-code-clear][data-agw-code-clear][data-agw-code-clear]{
       background-color:transparent!important;
+      background-image:none!important;
       backdrop-filter:none!important;
       box-shadow:none!important
     }`;
-  const marks=new Set(), glassMarks=new Set(), cardMarks=new Set(), codeCardMarks=new Set(), codeClearMarks=new Set(), shadowStyles=new Map();
+  const marks=new Set(), glassMarks=new Set(), cardMarks=new Set(), codeCardMarks=new Set(), codeClearMarks=new Set(), popupMarks=new Set(), popupHostMarks=new Set(), popupClearMarks=new Set(), shadowStyles=new Map();
   const structuralTags=new Set(['DIV','MAIN','SECTION','ASIDE','HEADER','ARTICLE','TABLE']);
   const protectedSelector='dialog,[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[role="tooltip"],[role="tablist"],[data-radix-popper-content-wrapper],.agy-card,pre,[contenteditable="true"],.monaco-editor,.cm-editor,.surface-composer,.xterm,.bg-sidebar.h-full,.animate-overview-panel,.agy-user-bubble-frame,iframe,webview,canvas,button,input,textarea,select';
   const shadowCss=`
@@ -378,6 +438,7 @@ export function mount(initial, initialUpdate) {
     D.documentElement.removeAttribute('data-agw-wallpaper-active');
     D.documentElement.removeAttribute('data-agw-theme');
     D.documentElement.style.removeProperty('--agw-composer-opacity');
+    D.documentElement.style.removeProperty('--agw-composer-opacity-light');
     D.documentElement.style.removeProperty('--agw-composer-filter');
     D.documentElement.style.removeProperty('--agw-composer-filter-light');
     if(!host)return;
@@ -405,6 +466,18 @@ export function mount(initial, initialUpdate) {
     n.removeAttribute('data-agw-code-clear');
     codeClearMarks.delete(n);
   }
+  function clearPopup(n){
+    n.removeAttribute('data-agw-wallpaper-popup');
+    popupMarks.delete(n);
+  }
+  function clearPopupHost(n){
+    n.removeAttribute('data-agw-popup-host');
+    popupHostMarks.delete(n);
+  }
+  function clearPopupClear(n){
+    n.removeAttribute('data-agw-popup-clear');
+    popupClearMarks.delete(n);
+  }
   function allCornersRounded(css){
     return (parseFloat(css.borderTopLeftRadius)||0)>=3
       &&(parseFloat(css.borderTopRightRadius)||0)>=3
@@ -412,14 +485,21 @@ export function mount(initial, initialUpdate) {
       &&(parseFloat(css.borderBottomRightRadius)||0)>=3;
   }
   // Only clear large structural backgrounds and top page headers. Leave editors, bubbles, dialogs and cards alone.
-  function surfaces(sheet){
+  function surfaces(sheet, dark){
     const r=sheet.getBoundingClientRect(), selected=new Set(), selectedGlass=new Set(), selectedCards=new Set();
     const selectedCodeCards=new Set(), selectedCodeClear=new Set();
+    const selectedPopups=new Set(), selectedPopupHosts=new Set(), selectedPopupClear=new Set();
     if(r.width<=0||r.height<=0)return;
     const title=sheet.querySelector('[class*="container/titlebar"]')||sheet.querySelector('header');
     const top=title?Math.min(70,Math.max(0,title.getBoundingClientRect().bottom-r.top)):0;
-    const height=(top||46)+'px';
+    const titleH=top||46;
+    const height=titleH+'px';
     if(layer.style.getPropertyValue('--agw-title-height')!==height)layer.style.setProperty('--agw-title-height',height);
+    const sideEl=sheet.querySelector('.bg-sidebar.h-full');
+    const sideRect=sideEl?.getBoundingClientRect();
+    const sideW=sideRect&&sideRect.width>1&&sideRect.left<=r.left+4?Math.max(0,Math.round(sideRect.right-r.left)):0;
+    const sidePx=sideW+'px';
+    if(layer.style.getPropertyValue('--agw-sidebar-width')!==sidePx)layer.style.setProperty('--agw-sidebar-width',sidePx);
     const check=n=>{
       if(!sheet.contains(n)||n===sheet||n===layer||n.dataset?.agwRoot)return;
       if(n.shadowRoot){
@@ -462,6 +542,12 @@ export function mount(initial, initialUpdate) {
         selected.add(n);
         return;
       }
+      const isWindowTitle=b.top<=r.top+6&&b.bottom<=r.top+titleH+10&&b.height>=24&&b.width>=Math.min(200,r.width*.2)&&
+        !n.querySelector(':scope > input, :scope > textarea');
+      if(isWindowTitle){
+        selected.add(n);
+        return;
+      }
       const isTopHeader=b.top<=r.top+160&&b.height>=28&&b.height<=260&&b.width>=Math.min(240,r.width*.24)&&
         parseFloat(css.borderBottomLeftRadius)<=2&&parseFloat(css.borderBottomRightRadius)<=2&&
         !n.querySelector(':scope > input, :scope > textarea');
@@ -473,13 +559,19 @@ export function mount(initial, initialUpdate) {
       const radius=parseFloat(css.borderTopLeftRadius)||0;
       const hasFrame=css.boxShadow!=='none'||parseFloat(css.borderTopWidth)>0;
       const isInlineCard=radius>=10&&allCornersRounded(css)&&hasFrame&&b.height>=52&&b.height<r.height*.65&&b.width>=Math.min(280,r.width*.24)&&
-        !n.querySelector(':scope > input, :scope > textarea');
+        !n.querySelector(':scope > input, :scope > textarea')&&
+        !n.querySelector('.surface-composer');
       if(isInlineCard){
         selectedCards.add(n);
       }
     };
-    for(const fy of [.06,.12,.24,.5,.72,.79,.85]){
-      const y=r.top+r.height*fy;
+    const sampleYs=[
+      r.top+Math.min(18,titleH*.4),
+      r.top+Math.min(34,titleH*.75),
+      ...[.06,.12,.24,.5,.72,.79,.85].map(fy=>r.top+r.height*fy)
+    ];
+    for(const y of sampleYs){
+      if(y<=r.top||y>=r.bottom)continue;
       for(const fx of [.06,.25,.42,.58,.72,.85,.94]){
         for(const n of D.elementsFromPoint(r.left+r.width*fx,y)){
           if(n===sheet)break;
@@ -487,8 +579,22 @@ export function mount(initial, initialUpdate) {
         }
       }
     }
+    if(title){
+      for(let cur=title;cur&&cur!==sheet&&sheet.contains(cur);cur=cur.parentElement)check(cur);
+    }
     for(const n of sheet.querySelectorAll('diffs-container,[data-diffs]'))check(n);
-    // Keep frosted glass aligned to the actual rounded card of code blocks so unrounded <pre>/wrapper corners never bleed out.
+    // Keep frosted glass aligned to the actual rounded card of code/command blocks so unrounded <pre>/wrapper corners and nested layers never bleed out.
+    const clearCardInner=(rootCard)=>{
+      const cr=rootCard.getBoundingClientRect();
+      for(const d of rootCard.querySelectorAll('div,header,section,pre')){
+        if(d.matches('button,[role="button"],[role="tooltip"],input,textarea,select'))continue;
+        const dcss=getComputedStyle(d);
+        const isOverlay=dcss.pointerEvents==='none'||dcss.position==='absolute'||dcss.position==='sticky';
+        if(d.tagName==='PRE'||d.parentElement===rootCard||isOverlay||d.querySelector('pre,code')||d.getBoundingClientRect().width>=cr.width-24){
+          selectedCodeClear.add(d);
+        }
+      }
+    };
     for(const pre of sheet.querySelectorAll('pre')){
       if(!sheet.contains(pre)||pre.dataset?.agwRoot)continue;
       const pr=pre.getBoundingClientRect();
@@ -509,33 +615,30 @@ export function mount(initial, initialUpdate) {
         selectedCodeClear.add(pre);
         if(innerCard.parentElement&&innerCard.parentElement!==pre)selectedCodeClear.add(innerCard.parentElement);
         selectedCodeCards.add(innerCard);
-        const icr=innerCard.getBoundingClientRect();
-        for(const d of innerCard.querySelectorAll(':scope > div, :scope > header, :scope > div > div, pre')){
-          if(d.matches('button,[role="button"],[role="tooltip"]'))continue;
-          if(d.tagName==='PRE'||d.parentElement===innerCard||d.getBoundingClientRect().width>=icr.width-8)selectedCodeClear.add(d);
-        }
+        clearCardInner(innerCard);
         continue;
       }
       let card=null, cur=pre.parentElement;
-      for(let depth=0;depth<4&&cur&&cur!==sheet&&sheet.contains(cur);depth++,cur=cur.parentElement){
+      for(let depth=0;depth<6&&cur&&cur!==sheet&&sheet.contains(cur);depth++,cur=cur.parentElement){
         if(cur.tagName!=='DIV'&&cur.tagName!=='FIGURE'&&cur.tagName!=='SECTION')break;
-        if(cur.matches('dialog,[role="dialog"],[role="alertdialog"],[role="menu"],.agy-user-bubble,.agy-user-bubble-frame,.agy-card,[data-slot="card"],.animate-overview-panel,.surface-composer'))break;
+        if(cur.matches('dialog,[role="dialog"],[role="alertdialog"],[role="menu"],.agy-user-bubble,.agy-user-bubble-frame,.animate-overview-panel,.surface-composer'))break;
         if(cur.querySelector('p,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,table,hr'))break;
+        if(selectedCodeCards.has(cur)||selectedCards.has(cur)||cur.matches('.agy-card,[data-slot="card"]')){
+          card=cur;
+          break;
+        }
         const ccss=getComputedStyle(cur);
         if(allCornersRounded(ccss)){
           const cr=cur.getBoundingClientRect();
-          if(cr.width>=pr.width-4&&cr.height<=pr.height+160)card=cur;
+          if(cr.width>=pr.width-4&&cr.height<=pr.height+280)card=cur;
         }
       }
       if(card){
         selectedCodeCards.add(card);
         selectedCodeClear.add(pre);
         for(let n=pre.parentElement;n&&n!==card;n=n.parentElement)selectedCodeClear.add(n);
+        clearCardInner(card);
         const cr=card.getBoundingClientRect();
-        for(const d of card.querySelectorAll(':scope > div, :scope > header, :scope > div > div')){
-          if(d.matches('button,[role="button"],[role="tooltip"]'))continue;
-          if(d.parentElement===card||d.getBoundingClientRect().width>=cr.width-8)selectedCodeClear.add(d);
-        }
         for(let anc=card.parentElement,d=0;d<2&&anc&&anc!==sheet;d++,anc=anc.parentElement){
           if(anc.tagName!=='DIV'&&anc.tagName!=='PRE')continue;
           if(anc.tagName!=='PRE'&&anc.matches(protectedSelector))break;
@@ -548,6 +651,35 @@ export function mount(initial, initialUpdate) {
             }
           }
         }
+      }
+    }
+    // Also clear inner layers/overlays on mono/command cards that don't use <pre>.
+    for(const card of [...selectedCards, ...sheet.querySelectorAll('.agy-card,[data-slot="card"]')]){
+      if(!sheet.contains(card)||selectedCodeCards.has(card))continue;
+      if(card.matches('.animate-overview-panel,.surface-composer,.agy-user-bubble,.agy-user-bubble-frame'))continue;
+      if(!card.querySelector('pre,code,[class*="font-mono"]'))continue;
+      if(card.querySelector('p,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,table,hr,input,textarea,select'))continue;
+      clearCardInner(card);
+    }
+    // Deduplicate nested cards so a command/code block inside another frosted card never stacks two glass/shadow layers.
+    for(const n of [...selectedCodeCards]){
+      let hasOuter=false;
+      for(let p=n.parentElement;p&&p!==sheet;p=p.parentElement){
+        if(selectedCodeCards.has(p)||selectedCards.has(p)||p.matches('.agy-card,[data-slot="card"]')){hasOuter=true;break}
+      }
+      if(hasOuter){
+        selectedCodeCards.delete(n);
+        selectedCodeClear.add(n);
+      }
+    }
+    for(const n of [...selectedCards]){
+      let hasOuter=false;
+      for(let p=n.parentElement;p&&p!==sheet;p=p.parentElement){
+        if(selectedCodeCards.has(p)||selectedCards.has(p)||p.matches('.agy-card,[data-slot="card"]')){hasOuter=true;break}
+      }
+      if(hasOuter){
+        selectedCards.delete(n);
+        selectedCodeClear.add(n);
       }
     }
     // Also clear large opaque structural panes inside open modal dialogs (e.g. Settings) so dialog frosted glass shows cleanly.
@@ -565,6 +697,82 @@ export function mount(initial, initialUpdate) {
         selected.add(n);
       }
     }
+    // Detect floating dropdown menus, popovers, and nested submenus across portals (body / #root / fixed overlays).
+    const popupSkipSel='button,[role="button"],[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[role="option"],[role="switch"],[role="tab"],[role="tablist"],dialog,[role="dialog"],[role="alertdialog"],input,textarea,select,a,svg,img,canvas,video,iframe,webview,pre,.monaco-editor,.cm-editor,.xterm';
+    const popupRoleSel='[role="menu"],[role="listbox"],[data-radix-menu-content],[data-radix-popover-content],[data-radix-select-content],[data-radix-hover-card-content],[data-slot*="menu-content"],[data-slot*="sub-content"],[data-slot*="popover-content"],[data-slot*="select-content"]';
+    const popperSel='[data-radix-popper-content-wrapper],[data-floating-ui-portal],[data-base-ui-positioner]';
+    const isContainedIn=(child,parent)=>
+      child.left>=parent.left-6&&child.right<=parent.right+6&&
+      child.top>=parent.top-6&&child.bottom<=parent.bottom+6;
+    const popupRoots=[];
+    const rootEl=D.getElementById('root');
+    for(const child of D.body?.children||[]){
+      if(child.dataset?.agwRoot||child===sheet||child.contains(sheet))continue;
+      if(['SCRIPT','STYLE','LINK','TEMPLATE','NOSCRIPT'].includes(child.tagName))continue;
+      popupRoots.push(child);
+    }
+    if(rootEl&&rootEl!==sheet){
+      for(const child of rootEl.children){
+        if(child.dataset?.agwRoot||child===sheet||child.contains(sheet))continue;
+        popupRoots.push(child);
+      }
+    }
+    for(const elNode of sheet.querySelectorAll(popupRoleSel+','+popperSel+',[class*="fixed"],[style*="fixed"]')){
+      if(elNode.dataset?.agwRoot)continue;
+      if(elNode.closest('.surface-composer,.bg-sidebar.h-full,.animate-overview-panel,.agy-user-bubble,.monaco-editor,.cm-editor,.xterm,pre')&&!elNode.matches(popupRoleSel))continue;
+      popupRoots.push(elNode);
+    }
+    const inspectPopupNode=(n, inHost)=>{
+      if(!n||n.nodeType!==1||n.dataset?.agwRoot||n===sheet||n===layer)return;
+      if(n.matches(popupSkipSel))return;
+      if(n.closest('dialog,[role="dialog"],[role="alertdialog"]'))return;
+      const b=n.getBoundingClientRect();
+      if(b.width<72||b.height<28||b.width>=W.innerWidth*.92||b.height>=W.innerHeight*.92)return;
+      const css=getComputedStyle(n);
+      if(css.display==='none'||css.visibility==='hidden'||parseFloat(css.opacity)<=0.01||css.backgroundImage!=='none')return;
+      const tracked=popupMarks.has(n)||popupClearMarks.has(n);
+      if(!tracked&&!isOpaqueColor(css.backgroundColor))return;
+      if(!tracked){
+        const lum=colorLum(css.backgroundColor);
+        if(!dark&&lum>=0&&lum<90)return;
+        if(dark&&lum>210)return;
+      }
+      let parentPopup=null;
+      for(let p=n.parentElement;p&&p!==D.body;p=p.parentElement){
+        if(selectedPopups.has(p)){parentPopup=p;break}
+      }
+      const isRolePopup=n.matches(popupRoleSel);
+      const hasFrame=css.boxShadow!=='none'||parseFloat(css.borderTopWidth)>0;
+      const isFloating=css.position==='fixed'||css.position==='absolute';
+      const isCardLike=isRolePopup||(allCornersRounded(css)&&hasFrame);
+      if(parentPopup){
+        const pr=parentPopup.getBoundingClientRect();
+        const contained=isContainedIn(b,pr);
+        const popper=n.closest(popperSel);
+        const separatePopper=!!popper&&popper!==parentPopup.closest(popperSel);
+        if(isRolePopup||(!contained&&isCardLike)||(separatePopper&&isCardLike)||(isFloating&&allCornersRounded(css)&&hasFrame)){
+          selectedPopups.add(n);
+          selectedPopupHosts.add(parentPopup);
+        }else if(contained&&!isFloating&&!n.closest('button,[role="button"],[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[role="option"]')){
+          if(b.width>=pr.width-20&&b.height>=pr.height-24)selectedPopupClear.add(n);
+        }
+        return;
+      }
+      if(inHost&&!isRolePopup&&!isFloating)return;
+      if(isCardLike){
+        selectedPopups.add(n);
+      }
+    };
+    const seenPopupNodes=new Set();
+    for(const pr of popupRoots){
+      const inHost=sheet.contains(pr);
+      if(!seenPopupNodes.has(pr)){seenPopupNodes.add(pr);inspectPopupNode(pr,inHost)}
+      for(const n of pr.querySelectorAll('div,ul,nav,section,aside,[role="menu"],[role="listbox"]')){
+        if(seenPopupNodes.has(n))continue;
+        seenPopupNodes.add(n);
+        inspectPopupNode(n,inHost);
+      }
+    }
     // A floating panel can temporarily obscure a sampling point.
     for(const n of marks) if(n.isConnected)check(n);
     for(const n of glassMarks) if(n.isConnected)check(n);
@@ -579,11 +787,20 @@ export function mount(initial, initialUpdate) {
       selectedCards.delete(n);
       selectedGlass.delete(n);
     }
+    for(const n of selectedPopups){
+      selectedPopupClear.delete(n);
+      selected.delete(n);
+      selectedCards.delete(n);
+      selectedGlass.delete(n);
+    }
     for(const n of marks) if(!selected.has(n))clear(n);
     for(const n of glassMarks) if(!selectedGlass.has(n))clearGlass(n);
     for(const n of cardMarks) if(!selectedCards.has(n))clearCard(n);
     for(const n of codeCardMarks) if(!selectedCodeCards.has(n))clearCodeCard(n);
     for(const n of codeClearMarks) if(!selectedCodeClear.has(n))clearCodeClear(n);
+    for(const n of popupMarks) if(!selectedPopups.has(n))clearPopup(n);
+    for(const n of popupHostMarks) if(!selectedPopupHosts.has(n))clearPopupHost(n);
+    for(const n of popupClearMarks) if(!selectedPopupClear.has(n))clearPopupClear(n);
     for(const n of selected)if(!marks.has(n)){
       n.setAttribute('data-agw-wallpaper-clear','');marks.add(n);
     }
@@ -599,6 +816,15 @@ export function mount(initial, initialUpdate) {
     for(const n of selectedCodeClear)if(!codeClearMarks.has(n)){
       n.setAttribute('data-agw-code-clear','');codeClearMarks.add(n);
     }
+    for(const n of selectedPopups)if(!popupMarks.has(n)){
+      n.setAttribute('data-agw-wallpaper-popup','');popupMarks.add(n);
+    }
+    for(const n of selectedPopupHosts)if(!popupHostMarks.has(n)){
+      n.setAttribute('data-agw-popup-host','');popupHostMarks.add(n);
+    }
+    for(const n of selectedPopupClear)if(!popupClearMarks.has(n)){
+      n.setAttribute('data-agw-popup-clear','');popupClearMarks.add(n);
+    }
   }
 
   const norm=s=>({composerOpacity:48,composerBlur:16,autoUpdate:true,...s});
@@ -613,18 +839,18 @@ export function mount(initial, initialUpdate) {
   const openButton=el('button',toolbar);
   openButton.title='背景图设置';
   openButton.setAttribute('aria-label','背景图设置');
-  svg(openButton,landscape,18);
-  el('style',toolbar).textContent=`button{position:relative;display:grid;place-items:center;width:28px;height:28px;border:0;background:none;color:inherit;border-radius:7px;cursor:pointer;opacity:.86}button:hover,button[aria-expanded=true]{background:color-mix(in srgb,currentColor 10%,transparent);opacity:1}button[data-has-update=true]::after{content:"";position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:#3b82f6}`;
+  svg(openButton,landscape,15,1.5);
+  el('style',toolbar).textContent=`button{position:relative;display:grid;place-items:center;width:28px;height:28px;border:0;background:none;color:inherit;border-radius:999px;cursor:pointer;opacity:.55;transition:opacity .15s,background-color .15s}button:hover,button[aria-expanded=true]{background:color-mix(in srgb,currentColor 9%,transparent);opacity:.92}button[data-has-update=true]::after{content:"";position:absolute;top:5px;right:5px;width:5px;height:5px;border-radius:50%;background:#3b82f6}`;
   const panel=el('dialog',ui);
   panel.setAttribute('aria-label','背景图设置');
   el('style',ui).textContent=`
   *{box-sizing:border-box;font:inherit;color:inherit}
-  dialog{--ink:#20222a;--dim:#656874;--line:#e1e3e9;--tint:#f2f4f8;--accent:#345bb8;--on:#fff;
-    color:var(--ink);background:#fff;width:min(348px,calc(100vw - 24px));padding:18px 20px;
+  dialog{--ink:#20222a;--dim:#656874;--line:rgba(15,23,42,.10);--tint:rgba(15,23,42,.05);--accent:#345bb8;--on:#fff;
+    color:var(--ink);background:rgba(255,255,255,.92);backdrop-filter:blur(24px) saturate(180%);width:min(348px,calc(100vw - 24px));padding:18px 20px;
     font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei UI",sans-serif;margin:0;position:fixed;inset:auto;
     max-height:calc(100dvh - 24px);overflow:auto;border:1px solid var(--line);border-radius:18px;
-    box-shadow:0 12px 55px #0003,0 1px 5px #0001;-webkit-app-region:no-drag;color-scheme:light}
-  dialog.dark{--ink:#ebedf5;--dim:#acb0be;--line:#383b44;--tint:#2b2e37;--accent:#afc6ff;--on:#102649;background:#202229;color-scheme:dark}
+    box-shadow:0 16px 48px rgba(15,23,42,.16),0 1px 5px rgba(15,23,42,.08);-webkit-app-region:no-drag;color-scheme:light}
+  dialog.dark{--ink:#ebedf5;--dim:#acb0be;--line:rgba(255,255,255,.11);--tint:rgba(255,255,255,.07);--accent:#afc6ff;--on:#102649;background:rgba(32,34,41,.92);box-shadow:0 16px 52px rgba(0,0,0,.48),0 1px 5px rgba(0,0,0,.22);color-scheme:dark}
   dialog::backdrop{background:transparent}
   button,select{border:none;border-radius:8px;background:var(--tint);padding:7px 12px;cursor:pointer}
   button:hover,select:hover{filter:brightness(.95)}.dark button:hover,.dark select:hover{filter:brightness(1.16)}
@@ -756,13 +982,20 @@ export function mount(initial, initialUpdate) {
         if(getComputedStyle(host).position==='static')host.setAttribute('data-agw-wallpaper-rel','');
       }
       if(layer.parentNode!==host)host.append(layer);
-      D.documentElement.setAttribute('data-agw-theme',isDarkTheme(host)?'dark':'light');
+      const dark=isDarkTheme(host);
+      D.documentElement.setAttribute('data-agw-theme',dark?'dark':'light');
+      const lightComposerOpacity=draft.composerOpacity<=0?0:Math.round(Math.pow(draft.composerOpacity/100,.62)*100);
       D.documentElement.style.setProperty('--agw-composer-opacity',draft.composerOpacity+'%');
+      D.documentElement.style.setProperty('--agw-composer-opacity-light',lightComposerOpacity+'%');
       D.documentElement.style.setProperty('--agw-composer-filter',draft.composerBlur?'blur('+draft.composerBlur+'px) saturate(128%)':'none');
-      D.documentElement.style.setProperty('--agw-composer-filter-light',draft.composerBlur?'blur('+draft.composerBlur+'px) saturate(160%)':'none');
-      surfaces(host);
+      D.documentElement.style.setProperty('--agw-composer-filter-light',draft.composerBlur?'blur('+draft.composerBlur+'px) saturate(180%)':'none');
+      const filters=[];
+      if(draft.blur)filters.push('blur('+draft.blur+'px)');
+      if(!dark)filters.push('brightness(1.08)','saturate(1.22)');
+      image.style.filter=filters.length?filters.join(' '):'none';
+      surfaces(host, dark);
     } else {
-      layer.remove();clearHost();clearShadows();for(const n of marks)clear(n);for(const n of glassMarks)clearGlass(n);for(const n of cardMarks)clearCard(n);for(const n of codeCardMarks)clearCodeCard(n);for(const n of codeClearMarks)clearCodeClear(n);
+      layer.remove();clearHost();clearShadows();for(const n of marks)clear(n);for(const n of glassMarks)clearGlass(n);for(const n of cardMarks)clearCard(n);for(const n of codeCardMarks)clearCodeCard(n);for(const n of codeClearMarks)clearCodeClear(n);for(const n of popupMarks)clearPopup(n);for(const n of popupHostMarks)clearPopupHost(n);for(const n of popupClearMarks)clearPopupClear(n);
     }
     if(!toast.hidden)toast.classList.toggle('dark',isDarkTheme(host));
     if(panel.open){
@@ -918,7 +1151,8 @@ export function mount(initial, initialUpdate) {
     }
   });
   const obsRoot=D.body||D.getElementById('root');
-  if(obsRoot)mo.observe(obsRoot,{childList:true,subtree:true,attributes:true,attributeFilter:['class','data-theme']});
+  if(obsRoot)mo.observe(obsRoot,{childList:true,subtree:true,attributes:true,attributeFilter:['class','data-theme','data-state','hidden']});
+  if(D.documentElement)mo.observe(D.documentElement,{attributes:true,attributeFilter:['class','data-theme']});
   const ro=typeof ResizeObserver==='function'?new ResizeObserver(schedule):null;
   ro?.observe(D.documentElement);
   const watchdog=setInterval(()=>{
@@ -933,6 +1167,9 @@ export function mount(initial, initialUpdate) {
     for(const n of cardMarks)clearCard(n);
     for(const n of codeCardMarks)clearCodeCard(n);
     for(const n of codeClearMarks)clearCodeClear(n);
+    for(const n of popupMarks)clearPopup(n);
+    for(const n of popupHostMarks)clearPopupHost(n);
+    for(const n of popupClearMarks)clearPopupClear(n);
     clearShadows();
     clearHost();
     panel.close();anchor.remove();popup.remove();style.remove();layer.remove();
