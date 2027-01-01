@@ -30,7 +30,7 @@
 
 插件内置基于 GitHub Releases（`Hakune027/AntigravityWallpaper`）的自动更新功能：
 
-- **界面内自动更新**：默认开启「自动更新」，后台会在启动后与每 6 小时检查最新 Release；发现新版本后自动下载、通过 `agy plugin validate --strict` 校验并原子替换文件，随后 sidecar 自动重启生效，个人设置与壁纸副本不受影响。
+- **界面内自动更新**：默认开启「自动更新」，每次启动时自动静默检查最新 Release；发现新版本后自动下载、通过 `agy plugin validate --strict` 校验并原子替换文件，随后在右下角弹出重启提示框（不会自动强制重启），可选择「立即重启」热重载插件或「稍后」生效，个人设置与壁纸副本不受影响。
 - **手动检查与更新**：可在设置面板的「更新」栏关闭自动更新、点击「检查更新」或「更新到 vX.Y.Z」，也可以在项目根目录运行：
   ```powershell
   node setup.mjs update

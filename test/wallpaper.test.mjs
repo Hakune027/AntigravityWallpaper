@@ -202,6 +202,10 @@ test('launch reuses running debugged instance and forwards extraArgs on cold sta
 test('mount serializes cleanly as a self-contained function', () => {
   const src = '(' + mount.toString() + ')';
   assert.doesNotThrow(() => new Function('return ' + src));
+  assert.ok(src.includes('data-agw-code-card'));
+  assert.ok(src.includes('data-agw-code-clear'));
+  assert.ok(src.includes('allCornersRounded'));
+  assert.ok(src.includes(':not([class*="rounded-none"])'));
 });
 
 test('checkNodeVersion enforces >= 22.13', () => {

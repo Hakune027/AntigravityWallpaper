@@ -196,17 +196,31 @@ export function mount(initial, initialUpdate) {
       & .cm-editor .cm-scroller{
         background-color:transparent!important
       }
-      & pre{
+      & pre:not(:has(> div[class*="rounded-"]:not([class*="rounded-none"]):has(code,pre))):not(:has(> div > div[class*="rounded-"]:not([class*="rounded-none"]):has(code,pre))){
         background-color:color-mix(in srgb,var(--card,var(--background,Canvas)) 54%,transparent)!important;
         backdrop-filter:blur(14px) saturate(125%)!important
       }
-      & div[class*="rounded-"]:has(> pre),
-      & div[class*="rounded-"]:has(> div > pre){
+      & pre:has(> div[class*="rounded-"]:not([class*="rounded-none"]):has(code,pre)),
+      & pre:has(> div > div[class*="rounded-"]:not([class*="rounded-none"]):has(code,pre)){
+        background-color:transparent!important;
+        backdrop-filter:none!important;
+        box-shadow:none!important
+      }
+      & div[class*="rounded-"]:not([class*="rounded-none"]):has(> pre),
+      & div[class*="rounded-"]:not([class*="rounded-none"]):has(> div > pre),
+      & div[class*="rounded-"]:not([class*="rounded-none"]):has(> div > div > pre),
+      & pre > div[class*="rounded-"]:not([class*="rounded-none"]):has(code,pre),
+      & pre > div > div[class*="rounded-"]:not([class*="rounded-none"]):has(code,pre),
+      & [data-agw-code-card]{
         background-color:color-mix(in srgb,var(--card,var(--background,Canvas)) 54%,transparent)!important;
         backdrop-filter:blur(16px) saturate(130%)!important;
-        & pre, & > div{
+        & pre:not([data-agw-code-card]),
+        & > div:not([data-agw-code-card]),
+        & > header:not([data-agw-code-card]),
+        & > div > div:has(pre,code):not([data-agw-code-card]){
           background-color:transparent!important;
-          backdrop-filter:none!important
+          backdrop-filter:none!important;
+          box-shadow:none!important
         }
         & .pointer-events-none.absolute.bottom-0{
           background-image:none!important
@@ -272,16 +286,29 @@ export function mount(initial, initialUpdate) {
           box-shadow:inset 0 -1px rgba(15,23,42,.07)
         }
         & :is(.animate-overview-panel,[data-testid="overview-panel-host-sibling"],
-            .agy-user-bubble,.agy-card,[data-slot="card"],pre,
+            .agy-user-bubble,.agy-card,[data-slot="card"],
+            pre:not(:has(> div[class*="rounded-"]:not([class*="rounded-none"]):has(code,pre))):not(:has(> div > div[class*="rounded-"]:not([class*="rounded-none"]):has(code,pre))),
             .monaco-editor,.monaco-diff-editor,.cm-editor,
-            div[class*="rounded-"]:has(> pre),div[class*="rounded-"]:has(> div > pre)){
+            div[class*="rounded-"]:not([class*="rounded-none"]):has(> pre),
+            div[class*="rounded-"]:not([class*="rounded-none"]):has(> div > pre),
+            div[class*="rounded-"]:not([class*="rounded-none"]):has(> div > div > pre),
+            pre > div[class*="rounded-"]:not([class*="rounded-none"]):has(code,pre),
+            pre > div > div[class*="rounded-"]:not([class*="rounded-none"]):has(code,pre),
+            [data-agw-code-card]){
           background-color:rgba(255,255,255,.78)!important;
           backdrop-filter:blur(20px) saturate(155%)!important;
           box-shadow:0 0 0 1px rgba(15,23,42,.06),0 4px 18px rgba(15,23,42,.05)!important
         }
-        & div[class*="rounded-"]:has(> pre),
-        & div[class*="rounded-"]:has(> div > pre){
-          & pre, & > div{
+        & div[class*="rounded-"]:not([class*="rounded-none"]):has(> pre),
+        & div[class*="rounded-"]:not([class*="rounded-none"]):has(> div > pre),
+        & div[class*="rounded-"]:not([class*="rounded-none"]):has(> div > div > pre),
+        & pre > div[class*="rounded-"]:not([class*="rounded-none"]):has(code,pre),
+        & pre > div > div[class*="rounded-"]:not([class*="rounded-none"]):has(code,pre),
+        & [data-agw-code-card]{
+          & pre:not([data-agw-code-card]),
+          & > div:not([data-agw-code-card]),
+          & > header:not([data-agw-code-card]),
+          & > div > div:has(pre,code):not([data-agw-code-card]){
             background-color:transparent!important;
             backdrop-filter:none!important;
             box-shadow:none!important
@@ -306,8 +333,13 @@ export function mount(initial, initialUpdate) {
           box-shadow:0 0 0 1px rgba(15,23,42,.06),0 1px 4px rgba(15,23,42,.08)!important
         }
       }
+    }
+    :root[data-agw-wallpaper-active] [data-agw-wallpaper-host] [data-agw-code-clear][data-agw-code-clear][data-agw-code-clear][data-agw-code-clear][data-agw-code-clear]{
+      background-color:transparent!important;
+      backdrop-filter:none!important;
+      box-shadow:none!important
     }`;
-  const marks=new Set(), glassMarks=new Set(), cardMarks=new Set(), shadowStyles=new Map();
+  const marks=new Set(), glassMarks=new Set(), cardMarks=new Set(), codeCardMarks=new Set(), codeClearMarks=new Set(), shadowStyles=new Map();
   const structuralTags=new Set(['DIV','MAIN','SECTION','ASIDE','HEADER','ARTICLE','TABLE']);
   const protectedSelector='dialog,[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[role="tooltip"],[role="tablist"],[data-radix-popper-content-wrapper],.agy-card,pre,[contenteditable="true"],.monaco-editor,.cm-editor,.surface-composer,.xterm,.bg-sidebar.h-full,.animate-overview-panel,.agy-user-bubble-frame,iframe,webview,canvas,button,input,textarea,select';
   const shadowCss=`
@@ -322,7 +354,7 @@ export function mount(initial, initialUpdate) {
       --diffs-bg-deletion-number:transparent!important;
       --diffs-bg-separator:transparent!important;
     }
-    :host,[data-diffs],[data-diffs-header],[data-code],[data-column-number],[data-gutter],pre{
+    :host(:not([data-agw-wallpaper-card])),[data-diffs],[data-diffs-header],[data-code],[data-column-number],[data-gutter],pre{
       background-color:transparent!important;
     }
   `;
@@ -365,9 +397,24 @@ export function mount(initial, initialUpdate) {
     n.removeAttribute('data-agw-wallpaper-card');
     cardMarks.delete(n);
   }
+  function clearCodeCard(n){
+    n.removeAttribute('data-agw-code-card');
+    codeCardMarks.delete(n);
+  }
+  function clearCodeClear(n){
+    n.removeAttribute('data-agw-code-clear');
+    codeClearMarks.delete(n);
+  }
+  function allCornersRounded(css){
+    return (parseFloat(css.borderTopLeftRadius)||0)>=3
+      &&(parseFloat(css.borderTopRightRadius)||0)>=3
+      &&(parseFloat(css.borderBottomLeftRadius)||0)>=3
+      &&(parseFloat(css.borderBottomRightRadius)||0)>=3;
+  }
   // Only clear large structural backgrounds and top page headers. Leave editors, bubbles, dialogs and cards alone.
   function surfaces(sheet){
     const r=sheet.getBoundingClientRect(), selected=new Set(), selectedGlass=new Set(), selectedCards=new Set();
+    const selectedCodeCards=new Set(), selectedCodeClear=new Set();
     if(r.width<=0||r.height<=0)return;
     const title=sheet.querySelector('[class*="container/titlebar"]')||sheet.querySelector('header');
     const top=title?Math.min(70,Math.max(0,title.getBoundingClientRect().bottom-r.top)):0;
@@ -377,11 +424,28 @@ export function mount(initial, initialUpdate) {
       if(!sheet.contains(n)||n===sheet||n===layer||n.dataset?.agwRoot)return;
       if(n.shadowRoot){
         syncShadow(n);
-        selected.add(n);
+        const ncss=getComputedStyle(n);
         const p=n.parentElement;
-        if(p&&sheet.contains(p)&&p!==sheet&&!selected.has(p)&&!selectedCards.has(p)){
-          const pcss=getComputedStyle(p);
-          if(marks.has(p)||cardMarks.has(p)||isOpaqueColor(pcss.backgroundColor))selectedCards.add(p);
+        const pcss=p&&sheet.contains(p)&&p!==sheet?getComputedStyle(p):null;
+        if(p&&pcss&&allCornersRounded(pcss)){
+          selected.add(n);
+          if(!selected.has(p)&&!selectedCards.has(p)&&(marks.has(p)||cardMarks.has(p)||isOpaqueColor(pcss.backgroundColor)))selectedCards.add(p);
+        }else{
+          const g=p&&pcss?p.parentElement:null;
+          const gcss=g&&sheet.contains(g)&&g!==sheet?getComputedStyle(g):null;
+          const nr=n.getBoundingClientRect();
+          const gr=gcss?g.getBoundingClientRect():null;
+          if(g&&gcss&&allCornersRounded(gcss)&&gr.height<=nr.height+160){
+            selected.add(n);
+            selected.add(p);
+            if(!selected.has(g)&&!selectedCards.has(g))selectedCards.add(g);
+          }else if(allCornersRounded(ncss)){
+            if(p&&pcss&&(marks.has(p)||cardMarks.has(p)||isOpaqueColor(pcss.backgroundColor)))selected.add(p);
+            selectedCards.add(n);
+          }else{
+            selected.add(n);
+            if(p&&pcss&&!selected.has(p)&&!selectedCards.has(p)&&(marks.has(p)||cardMarks.has(p)||isOpaqueColor(pcss.backgroundColor)))selectedCards.add(p);
+          }
         }
         return;
       }
@@ -408,7 +472,7 @@ export function mount(initial, initialUpdate) {
       }
       const radius=parseFloat(css.borderTopLeftRadius)||0;
       const hasFrame=css.boxShadow!=='none'||parseFloat(css.borderTopWidth)>0;
-      const isInlineCard=radius>=10&&hasFrame&&b.height>=52&&b.height<r.height*.65&&b.width>=Math.min(280,r.width*.24)&&
+      const isInlineCard=radius>=10&&allCornersRounded(css)&&hasFrame&&b.height>=52&&b.height<r.height*.65&&b.width>=Math.min(280,r.width*.24)&&
         !n.querySelector(':scope > input, :scope > textarea');
       if(isInlineCard){
         selectedCards.add(n);
@@ -424,6 +488,68 @@ export function mount(initial, initialUpdate) {
       }
     }
     for(const n of sheet.querySelectorAll('diffs-container,[data-diffs]'))check(n);
+    // Keep frosted glass aligned to the actual rounded card of code blocks so unrounded <pre>/wrapper corners never bleed out.
+    for(const pre of sheet.querySelectorAll('pre')){
+      if(!sheet.contains(pre)||pre.dataset?.agwRoot)continue;
+      const pr=pre.getBoundingClientRect();
+      if(pr.width<=0||pr.height<=0)continue;
+      const pcss=getComputedStyle(pre);
+      let innerCard=null;
+      if(!allCornersRounded(pcss)){
+        for(const child of pre.querySelectorAll(':scope > *, :scope > * > *')){
+          if(child.tagName==='BUTTON'||child.tagName==='SVG')continue;
+          const cr=child.getBoundingClientRect();
+          if(cr.width>=pr.width*.7&&cr.height>=pr.height*.5&&cr.height>=28&&allCornersRounded(getComputedStyle(child))){
+            innerCard=child;
+            break;
+          }
+        }
+      }
+      if(innerCard){
+        selectedCodeClear.add(pre);
+        if(innerCard.parentElement&&innerCard.parentElement!==pre)selectedCodeClear.add(innerCard.parentElement);
+        selectedCodeCards.add(innerCard);
+        const icr=innerCard.getBoundingClientRect();
+        for(const d of innerCard.querySelectorAll(':scope > div, :scope > header, :scope > div > div, pre')){
+          if(d.matches('button,[role="button"],[role="tooltip"]'))continue;
+          if(d.tagName==='PRE'||d.parentElement===innerCard||d.getBoundingClientRect().width>=icr.width-8)selectedCodeClear.add(d);
+        }
+        continue;
+      }
+      let card=null, cur=pre.parentElement;
+      for(let depth=0;depth<4&&cur&&cur!==sheet&&sheet.contains(cur);depth++,cur=cur.parentElement){
+        if(cur.tagName!=='DIV'&&cur.tagName!=='FIGURE'&&cur.tagName!=='SECTION')break;
+        if(cur.matches('dialog,[role="dialog"],[role="alertdialog"],[role="menu"],.agy-user-bubble,.agy-user-bubble-frame,.agy-card,[data-slot="card"],.animate-overview-panel,.surface-composer'))break;
+        if(cur.querySelector('p,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,table,hr'))break;
+        const ccss=getComputedStyle(cur);
+        if(allCornersRounded(ccss)){
+          const cr=cur.getBoundingClientRect();
+          if(cr.width>=pr.width-4&&cr.height<=pr.height+160)card=cur;
+        }
+      }
+      if(card){
+        selectedCodeCards.add(card);
+        selectedCodeClear.add(pre);
+        for(let n=pre.parentElement;n&&n!==card;n=n.parentElement)selectedCodeClear.add(n);
+        const cr=card.getBoundingClientRect();
+        for(const d of card.querySelectorAll(':scope > div, :scope > header, :scope > div > div')){
+          if(d.matches('button,[role="button"],[role="tooltip"]'))continue;
+          if(d.parentElement===card||d.getBoundingClientRect().width>=cr.width-8)selectedCodeClear.add(d);
+        }
+        for(let anc=card.parentElement,d=0;d<2&&anc&&anc!==sheet;d++,anc=anc.parentElement){
+          if(anc.tagName!=='DIV'&&anc.tagName!=='PRE')continue;
+          if(anc.tagName!=='PRE'&&anc.matches(protectedSelector))break;
+          const acss=getComputedStyle(anc);
+          if(allCornersRounded(acss))continue;
+          const ar=anc.getBoundingClientRect();
+          if(ar.width<=cr.width+4&&ar.height<=cr.height+4){
+            if(codeClearMarks.has(anc)||anc.tagName==='PRE'||String(anc.className||'').includes('rounded-')||isOpaqueColor(acss.backgroundColor)){
+              selectedCodeClear.add(anc);
+            }
+          }
+        }
+      }
+    }
     // Also clear large opaque structural panes inside open modal dialogs (e.g. Settings) so dialog frosted glass shows cleanly.
     for(const dlg of D.querySelectorAll('[role="dialog"],[role="alertdialog"]')){
       const dr=dlg.getBoundingClientRect();
@@ -443,9 +569,21 @@ export function mount(initial, initialUpdate) {
     for(const n of marks) if(n.isConnected)check(n);
     for(const n of glassMarks) if(n.isConnected)check(n);
     for(const n of cardMarks) if(n.isConnected)check(n);
+    for(const n of selectedCodeCards){
+      selectedCodeClear.delete(n);
+      selected.delete(n);
+      selectedGlass.delete(n);
+      selectedCards.delete(n);
+    }
+    for(const n of selectedCodeClear){
+      selectedCards.delete(n);
+      selectedGlass.delete(n);
+    }
     for(const n of marks) if(!selected.has(n))clear(n);
     for(const n of glassMarks) if(!selectedGlass.has(n))clearGlass(n);
     for(const n of cardMarks) if(!selectedCards.has(n))clearCard(n);
+    for(const n of codeCardMarks) if(!selectedCodeCards.has(n))clearCodeCard(n);
+    for(const n of codeClearMarks) if(!selectedCodeClear.has(n))clearCodeClear(n);
     for(const n of selected)if(!marks.has(n)){
       n.setAttribute('data-agw-wallpaper-clear','');marks.add(n);
     }
@@ -455,12 +593,18 @@ export function mount(initial, initialUpdate) {
     for(const n of selectedCards)if(!cardMarks.has(n)){
       n.setAttribute('data-agw-wallpaper-card','');cardMarks.add(n);
     }
+    for(const n of selectedCodeCards)if(!codeCardMarks.has(n)){
+      n.setAttribute('data-agw-code-card','');codeCardMarks.add(n);
+    }
+    for(const n of selectedCodeClear)if(!codeClearMarks.has(n)){
+      n.setAttribute('data-agw-code-clear','');codeClearMarks.add(n);
+    }
   }
 
   const norm=s=>({composerOpacity:48,composerBlur:16,autoUpdate:true,...s});
   let saved=norm(initial),draft={...saved},pending=null,working=false,gen=0;
   let updateInfo={status:'idle',currentVersion:'',latestVersion:'',url:'',message:'',...(initialUpdate||{})};
-  let pendingAction=null;
+  let pendingAction=null, dismissedToastVersion='';
   let last=Date.now(),src='',raf=0;
   const anchor=root('button'),popup=root('settings');
   D.body.append(popup);
@@ -508,6 +652,19 @@ export function mount(initial, initialUpdate) {
   .mini-toggle{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:400;color:var(--dim)}
   footer{margin-top:18px;padding-top:14px;border-top:1px solid var(--line);display:flex;gap:9px;align-items:center}
   .status{flex:1;color:var(--dim);font-size:12px;overflow-wrap:anywhere}.primary{background:var(--accent);color:var(--on);padding:7px 19px;font-weight:600}
+  .toast{--ink:#20222a;--dim:#656874;--line:rgba(15,23,42,.12);--tint:rgba(15,23,42,.06);--accent:#345bb8;--on:#fff;
+    position:fixed;right:20px;bottom:20px;z-index:2147483647;width:min(316px,calc(100vw - 32px));
+    padding:14px 16px;border-radius:14px;border:1px solid var(--line);color:var(--ink);
+    background:rgba(255,255,255,.88);backdrop-filter:blur(22px) saturate(160%);
+    box-shadow:0 12px 36px rgba(15,23,42,.16);font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei UI",sans-serif;
+    -webkit-app-region:no-drag;display:flex;flex-direction:column;gap:10px}
+  .toast.dark{--ink:#ebedf5;--dim:#acb0be;--line:rgba(255,255,255,.12);--tint:rgba(255,255,255,.09);--accent:#afc6ff;--on:#102649;
+    background:rgba(32,34,41,.84);box-shadow:0 14px 40px rgba(0,0,0,.45)}
+  .toast[hidden]{display:none}
+  .toast-title{font-weight:600;font-size:13px}
+  .toast-desc{font-size:12px;color:var(--dim)}
+  .toast-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:2px}
+  .toast-actions button{padding:5px 12px;font-size:12px;border-radius:8px}
   `;
   const head=el('div',panel,'row'),heading=el('div',head,'heading');
   svg(heading,landscape,19);el('span',heading,'','背景图');
@@ -558,6 +715,14 @@ export function mount(initial, initialUpdate) {
   const foot=el('footer',panel),status=el('div',foot,'status');
   status.setAttribute('role','status');
   const cancel=el('button',foot,'','取消'),save=el('button',foot,'primary','保存');
+  const toast=el('div',ui,'toast');
+  toast.hidden=true;
+  toast.setAttribute('role','status');
+  const toastTitle=el('div',toast,'toast-title');
+  const toastDesc=el('div',toast,'toast-desc','点击「立即重启」以启用新版本，或稍后重启生效');
+  const toastActions=el('div',toast,'toast-actions');
+  const toastLater=el('button',toastActions,'','稍后');
+  const toastRestart=el('button',toastActions,'primary','立即重启');
   const hint=()=>!draft.enabled?'背景已关闭':draft.image?'仅保存在本机':'请选择本地图片';
   function findToolbar(){
     return D.querySelector('.absolute.left-0.top-0.z-50 > .flex.items-center.pl-2')
@@ -601,8 +766,9 @@ export function mount(initial, initialUpdate) {
       D.documentElement.style.setProperty('--agw-composer-filter-light',draft.composerBlur?'blur('+draft.composerBlur+'px) saturate(160%)':'none');
       surfaces(host);
     } else {
-      layer.remove();clearHost();clearShadows();for(const n of marks)clear(n);for(const n of glassMarks)clearGlass(n);for(const n of cardMarks)clearCard(n);
+      layer.remove();clearHost();clearShadows();for(const n of marks)clear(n);for(const n of glassMarks)clearGlass(n);for(const n of cardMarks)clearCard(n);for(const n of codeCardMarks)clearCodeCard(n);for(const n of codeClearMarks)clearCodeClear(n);
     }
+    if(!toast.hidden)toast.classList.toggle('dark',isDarkTheme(host));
     if(panel.open){
       panel.classList.toggle('dark',isDarkTheme(host));
       const rect=anchor.getBoundingClientRect();
@@ -618,18 +784,30 @@ export function mount(initial, initialUpdate) {
   function renderUpdate(){
     const ver=updateInfo.currentVersion?`v${updateInfo.currentVersion}`:'';
     versionLabel.textContent=ver?`更新 · ${ver}`:'更新';
-    openButton.setAttribute('data-has-update',String(updateInfo.status==='available'));
-    openButton.title=updateInfo.status==='available'&&updateInfo.latestVersion
+    const hasBadge=updateInfo.status==='available'||updateInfo.status==='ready';
+    openButton.setAttribute('data-has-update',String(hasBadge));
+    openButton.title=updateInfo.status==='ready'&&updateInfo.latestVersion
+      ?`背景图设置 · 已更新至 v${updateInfo.latestVersion}，待重启生效`
+      :updateInfo.status==='available'&&updateInfo.latestVersion
       ?`背景图设置 · 有新版本 v${updateInfo.latestVersion}`:'背景图设置';
-    const busyUp=updateInfo.status==='checking'||updateInfo.status==='updating'||updateInfo.status==='updated';
+    const busyUp=updateInfo.status==='checking'||updateInfo.status==='updating'||updateInfo.status==='restarting';
     updateMsg.textContent=updateInfo.message||'通过 GitHub Release 自动更新';
     updateBtn.disabled=!!pending||busyUp;
-    updateBtn.classList.toggle('accent',updateInfo.status==='available');
+    updateBtn.classList.toggle('accent',updateInfo.status==='available'||updateInfo.status==='ready');
     if(updateInfo.status==='checking')updateBtn.textContent='检查中…';
     else if(updateInfo.status==='updating')updateBtn.textContent='更新中…';
-    else if(updateInfo.status==='updated')updateBtn.textContent='正在重启…';
+    else if(updateInfo.status==='restarting')updateBtn.textContent='正在重启…';
+    else if(updateInfo.status==='ready')updateBtn.textContent='立即重启';
     else if(updateInfo.status==='available')updateBtn.textContent=`更新到 v${updateInfo.latestVersion}`;
     else updateBtn.textContent='检查更新';
+    const showToast=updateInfo.status==='ready'&&updateInfo.latestVersion&&dismissedToastVersion!==updateInfo.latestVersion;
+    toast.hidden=!showToast;
+    if(showToast){
+      toast.classList.toggle('dark',isDarkTheme(host));
+      toastTitle.textContent=`AntigravityWallpaper 已更新至 v${updateInfo.latestVersion}`;
+      toastRestart.disabled=false;
+      toastLater.disabled=false;
+    }
   }
   function paint(){
     for(const fn of Object.values(controls))fn();
@@ -709,7 +887,22 @@ export function mount(initial, initialUpdate) {
   reset.onclick=()=>{gen++;working=false;busy();draft.image='';paint()};
   toggle.onclick=()=>{draft.enabled=!draft.enabled;paint()};
   autoToggle.onclick=()=>{draft.autoUpdate=!draft.autoUpdate;paint()};
+  function triggerRestart(){
+    pendingAction='restart-plugin';
+    updateInfo={...updateInfo,status:'restarting',message:'正在重启插件…'};
+    toast.hidden=true;
+    renderUpdate();
+  }
+  toastLater.onclick=()=>{
+    dismissedToastVersion=updateInfo.latestVersion||'';
+    toast.hidden=true;
+  };
+  toastRestart.onclick=triggerRestart;
   updateBtn.onclick=()=>{
+    if(updateInfo.status==='ready'){
+      triggerRestart();
+      return;
+    }
     if(updateInfo.status==='available'){
       pendingAction='apply-update';
       updateInfo={...updateInfo,status:'updating',message:`正在更新到 v${updateInfo.latestVersion}…`};
@@ -757,6 +950,8 @@ export function mount(initial, initialUpdate) {
     for(const n of marks)clear(n);
     for(const n of glassMarks)clearGlass(n);
     for(const n of cardMarks)clearCard(n);
+    for(const n of codeCardMarks)clearCodeCard(n);
+    for(const n of codeClearMarks)clearCodeClear(n);
     clearShadows();
     clearHost();
     panel.close();anchor.remove();popup.remove();style.remove();layer.remove();

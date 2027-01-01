@@ -189,7 +189,7 @@ export async function connect(t) {
 
 export async function service(){
   const currentVersion=getCurrentVersion();
-  let state=await load(), revision=0, stopped=false, timer, bootUpdateTimer, periodicUpdateTimer;
+  let state=await load(), revision=0, stopped=false, timer;
   let updateState={status:'idle', currentVersion, latestVersion:currentVersion, url:'', message:''};
   let updateRev=0, updateBusy=false, latestRelease=null, failedAutoVersion='';
   const clients=new Map();
@@ -219,9 +219,8 @@ export async function service(){
       latestRelease=target;
       setUpdate({status:'updating', latestVersion:target.latestVersion, url:target.url, message:'正在更新到 v'+target.latestVersion+'…'});
       await applyUpdate(target, {currentVersion});
-      setUpdate({status:'updated', latestVersion:target.latestVersion, url:target.url, message:'已更新到 v'+target.latestVersion+'，正在重启…'});
+      setUpdate({status:'ready', latestVersion:target.latestVersion, url:target.url, message:'已更新到 v'+target.latestVersion+'，重启插件后生效'});
       await pushUpdateToClients();
-      setTimeout(()=>{if(!stopped)stop()}, 900);
     }catch(e){
       if(isAuto && release?.latestVersion) failedAutoVersion=release.latestVersion;
       setUpdate({status:'error', message:e?.message||'更新失败'});
@@ -271,6 +270,12 @@ export async function service(){
       if(!m) throw Error();
       if(m.action==='check-update') void runCheck({autoApply:false, silent:false});
       else if(m.action==='apply-update') void runApply(latestRelease, false);
+      else if(m.action==='restart-plugin'){
+        setUpdate({status:'restarting', message:'正在重启插件…'});
+        await pushUpdateToClients();
+        setTimeout(()=>{if(!stopped)stop()}, 150);
+        return;
+      }
       if(m.pending) {
         let next;
         try {
@@ -303,13 +308,12 @@ export async function service(){
     if(!stopped) timer=setTimeout(poll, clients.size?1200:3000);
   }
   async function stop(){
-    stopped=true;clearTimeout(timer);clearTimeout(bootUpdateTimer);clearInterval(periodicUpdateTimer);
+    stopped=true;clearTimeout(timer);
     await Promise.allSettled([...clients.values()].map(c=>c.run(key+'?.remove()').finally(c.close)));
     process.exit(0);
   }
   process.once('SIGTERM',stop);process.once('SIGINT',stop);
-  bootUpdateTimer=setTimeout(()=>{if(state.autoUpdate) void runCheck({autoApply:true, silent:true})}, 12000);
-  periodicUpdateTimer=setInterval(()=>{if(state.autoUpdate) void runCheck({autoApply:true, silent:true})}, 6*60*60*1000);
+  if(state.autoUpdate) void runCheck({autoApply:true, silent:true});
   await poll();
 }
 
